@@ -8,19 +8,19 @@ use std::sync::{Arc, OnceLock};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Model { Ornata, WhiteIsy }
 
-pub struct Photo { pub model: Model, pub w: f32, pub h: f32, pub img: Arc<Image> }
+/// img = None: Gehaeuse wird gezeichnet (nachgebaute Form, bei jeder Groesse scharf).
+pub struct Photo { pub model: Model, pub w: f32, pub h: f32, pub img: Option<Arc<Image>> }
 
 fn load(cell: &'static OnceLock<Arc<Image>>, bytes: &'static [u8]) -> Arc<Image> {
     cell.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))).clone()
 }
-static ORNATA: OnceLock<Arc<Image>> = OnceLock::new();
 static WHITE: OnceLock<Arc<Image>> = OnceLock::new();
 
 /// Foto fuer das verbundene Geraet, falls eines eingemessen ist.
 pub fn for_device(name: &str, proto: Proto) -> Option<Photo> {
     match proto {
-        Proto::Razer if name.contains("Ornata") => Some(Photo { model: Model::Ornata, w: 1358., h: 456., img: load(&ORNATA, include_bytes!("../assets/photos/ornata.png")) }),
-        Proto::Sino => Some(Photo { model: Model::WhiteIsy, w: 1449., h: 634., img: load(&WHITE, include_bytes!("../assets/photos/white.png")) }),
+        Proto::Razer if name.contains("Ornata") => Some(Photo { model: Model::Ornata, w: 1358., h: 456., img: None }),
+        Proto::Sino => Some(Photo { model: Model::WhiteIsy, w: 1449., h: 634., img: Some(load(&WHITE, include_bytes!("../assets/photos/white.png"))) }),
         _ => None,
     }
 }
@@ -64,7 +64,10 @@ impl Studio {
         let (off_skirt, off_hi, off_lo) = if white { (0xc4c4ca, 0xf6f6f8, 0xe4e4e8) } else { (0x111113, 0x2c2c30, 0x1f1f22) };
         let px_ = |v: f32| sp(v * s);
         let mut d = div().relative().w(sp(width)).h(sp(ph.h * s));
-        d = d.child(img(ph.img.clone()).absolute().left(px(0.)).top(px(0.)).w(sp(width)).h(sp(ph.h * s)));
+        match &ph.img {
+            Some(im) => d = d.child(img(im.clone()).absolute().left(px(0.)).top(px(0.)).w(sp(width)).h(sp(ph.h * s))),
+            None => d = self.drawn_body(d, ph, s),
+        }
         let mut caps = Vec::new();
         for (i, k) in self.layout.keys.iter().enumerate() {
             if k.label.is_empty() && k.join != 2 { continue; }
@@ -89,5 +92,27 @@ impl Studio {
             caps.push(e);
         }
         d.children(caps)
+    }
+
+    /// Nachgebautes Gehaeuse der Ornata V2: Wanne mit Fase, Tastenmulden je Block (aus den Tastenpositionen
+    /// abgeleitet, ueberlappende Flaechen verschmelzen zu Bloecken) und die fuenf Status-LEDs.
+    fn drawn_body(&self, mut d: Div, ph: &Photo, s: f32) -> Div {
+        let p = |v: f32| sp(v * s);
+        let r = |x: f32, y: f32, w: f32, h: f32| div().absolute().left(p(x)).top(p(y)).w(p(w)).h(p(h));
+        // Kabelnase oben und Gehaeuse
+        d = d.child(r(664., 0., 30., 12.).rounded_t(p(4.)).bg(rgb(0x151517)));
+        d = d.child(r(4., 6., ph.w - 8., ph.h - 10.).rounded(p(16.)).border_1().border_color(rgb(0x34343a))
+            .bg(linear_gradient(180., linear_color_stop(rgb(0x232327), 0.), linear_color_stop(rgb(0x0c0c0e), 1.))));
+        // Oberseite: leicht abgesetzte Flaeche mit Lichtkante
+        d = d.child(r(16., 18., ph.w - 32., ph.h - 34.).rounded(p(10.)).border_1().border_color(rgb(0x2a2a2f))
+            .bg(linear_gradient(180., linear_color_stop(rgb(0x18181b), 0.), linear_color_stop(rgb(0x111113), 1.))));
+        d = d.child(r(40., 19., ph.w - 80., 1.).bg(rgb(0x3e3e45)));
+        // Tastenmulden: Rand und Boden je Taste, nach aussen erweitert -> Bloecke verschmelzen
+        let wells: Vec<_> = self.layout.keys.iter().filter(|k| !(k.label.is_empty() && k.join != 2)).filter_map(|k| rect(ph.model, k)).collect();
+        for &(x, y, w, h) in &wells { d = d.child(r(x - 10.5, y - 10., w + 21., h + 21.5).rounded(p(9.)).bg(rgb(0x45454c))); }
+        for &(x, y, w, h) in &wells { d = d.child(r(x - 9., y - 9., w + 18., h + 18.).rounded(p(8.)).bg(rgb(0x0a0a0b))); }
+        // Status-LEDs zwischen Navigationsblock und Pfeiltasten
+        for i in 0..5 { d = d.child(r(928. + 28.3 * i as f32, 250., 6., 6.).rounded_full().bg(rgb(if i == 3 { 0x5a5a60 } else { 0xe8e8ec }))); }
+        d
     }
 }

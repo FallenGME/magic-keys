@@ -1,5 +1,6 @@
-//! Geraetefotos als Hintergrund der Tastatur-Ansicht. Die Tasten werden als farbige Flaechen ueber das Foto gelegt
-//! (wie in Herstellersoftware), ohne Beschriftung. Fotos sind entsaettigt, damit nur die Magic-Keys-Farben leuchten.
+//! Geraetefotos als Hintergrund der Tastatur-Ansicht: nur Gehaeuse, Drehknopf und Anzeigen (Tasten und eingebrannte
+//! RGB-Beleuchtung sind aus dem Foto entfernt, siehe assets/photos). Die Tasten zeichnet Magic Keys darueber.
+//! Bilder liegen in hoeherer Aufloesung vor; Koordinaten unten sind in Logik-Pixeln (w x h).
 //! Die Tastenpositionen im Foto sind von Hand eingemessen (Pixel im eingebetteten Bild).
 use super::*;
 use std::sync::{Arc, OnceLock};
@@ -64,7 +65,6 @@ impl Studio {
         let px_ = |v: f32| sp(v * s);
         let mut d = div().relative().w(sp(width)).h(sp(ph.h * s));
         d = d.child(img(ph.img.clone()).absolute().left(px(0.)).top(px(0.)).w(sp(width)).h(sp(ph.h * s)));
-        let mut glows = Vec::new();
         let mut caps = Vec::new();
         for (i, k) in self.layout.keys.iter().enumerate() {
             if k.label.is_empty() && k.join != 2 { continue; }
@@ -75,10 +75,6 @@ impl Studio {
             let id = k.id;
             let c = self.key_color(id);
             let on = c != [0, 0, 0];
-            if on && k.join != 2 {
-                let mut gl: Hsla = fill(c).into(); gl.a = 0.30;
-                glows.push(div().absolute().left(px_(x - 3. * g)).top(px_(y - 3. * g)).w(px_(w + 6. * g)).h(px_(h + 6. * g)).rounded(px_(rad + 3.)).bg(gl));
-            }
             let (skirt, hi, lo) = if on { (mixc(c, [0, 0, 0], 0.55), mixc(c, [255, 255, 255], 0.86), fill(c)) } else { (rgb(off_skirt), rgb(off_hi), rgb(off_lo)) };
             let mut e = div().id(("pk", i)).absolute().left(px_(x)).top(px_(y)).w(px_(w)).h(px_(h)).rounded(px_(rad)).bg(skirt).cursor_pointer()
                 .child(div().absolute().left(px_(side)).right(px_(side)).top(px_(face_top)).bottom(px_(face_bot)).rounded(px_(rad - 1.))
@@ -92,6 +88,6 @@ impl Studio {
                 }));
             caps.push(e);
         }
-        d.children(glows).children(caps)
+        d.children(caps)
     }
 }

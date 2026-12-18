@@ -163,7 +163,7 @@ impl Studio {
             .child(match &model {
                 // Geraetemodell oben ueber die volle Breite, Bedienung darunter
                 Some(ph) => div().flex().flex_col().gap_4()
-                    .child(div().flex().justify_center().p_3().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.photo_keyboard(cx, ph, (300. * ph.w / ph.h).min(900.), true)))
+                    .child(div().flex().justify_center().p_3().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.photo_keyboard(cx, ph, crate::pages::kb_width(ph, 250.), photo::KbMode::Keys)))
                     .child(right),
                 None => div().flex().gap_5().items_start()
                     .child(div().p_2().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.key_diagram(cx)))

@@ -5,6 +5,7 @@ local state = {}                     -- pro Ebene: Reaktiv-Alter, Ringe, Sterne
 local pressed = {}
 local released = {}
 local held = {}
+local mkeys = nil                    -- Tasten, deren Farbe die Maus uebernimmt (Mitte = Mausrad, rechts = Logo)
 
 local function lerp(a, b, k) return a + (b - a) * k end
 
@@ -247,5 +248,22 @@ function on_tick(dt)
       end
     end
     leds.set(key, r, g, b)
+    if mkeys and (key == mkeys[1] or key == mkeys[2]) then mkeys[key] = { r, g, b } end
+  end
+  -- Maus zeigt dieselbe Animation: Mausrad = Farbe der Tastaturmitte, Logo = Farbe rechts
+  if mouse and mouse.set then
+    if not mkeys then
+      local function nearest(fx, fy)
+        local best, bd = nil, 1e9
+        for _, k in ipairs(ids) do
+          local d = (pos[k][1] / W - fx) ^ 2 + (pos[k][2] / H - fy) ^ 2
+          if d < bd then best, bd = k, d end
+        end
+        return best
+      end
+      mkeys = { nearest(0.45, 0.5), nearest(0.85, 0.5) }
+    else
+      for n = 1, 2 do local c = mkeys[mkeys[n]]; if c then mouse.set(n, c[1], c[2], c[3]) end end
+    end
   end
 end

@@ -89,6 +89,39 @@ pub fn generate(layers: &[Layer]) -> String {
         body.join(",\n"), ENGINE)
 }
 
+/// Mitgelieferte Presets als Ebenen (damit sie im Editor visuell bearbeitbar sind): (Datei, Kopfzeile, Ebenen).
+#[cfg(test)]
+pub fn builtin_presets() -> Vec<(&'static str, &'static str, Vec<Layer>)> {
+    let l = |fx: &str, f: &dyn Fn(&mut Layer)| { let mut x = Layer::new(fx); f(&mut x); x };
+    let white = [255, 255, 255, 100];
+    vec![
+        ("01_klick_welle.lua", "Klick-Welle: Bei jedem Tastendruck läuft ein farbiger Ring von der Taste aus über die Tastatur.", vec![
+            l("ripple", &|x| { x.speed = 20; x.width = 200; x.cols = vec![[0, 200, 255, 100], [170, 0, 255, 100], [255, 0, 120, 0]]; }),
+        ]),
+        ("02_reaktiv.lua", "Reaktiv: Gedrückte Tasten glühen orange auf und verblassen langsam zu dunklem Blau.", vec![
+            l("static", &|x| x.cols = vec![[0, 25, 90, 100]]),
+            l("reactive", &|x| { x.dur = "long".into(); x.cols = vec![[255, 120, 0, 100], [0, 25, 90, 0]]; }),
+        ]),
+        ("03_regenbogen_welle.lua", "Regenbogen-Welle: Ein Regenbogen zieht über Tastatur und Maus.", vec![
+            l("wave", &|x| { x.speed = 10; x.width = 100; x.cols = vec![[255, 0, 0, 100], [255, 255, 0, 100], [0, 255, 0, 100], [0, 255, 255, 100], [0, 0, 255, 100], [255, 0, 255, 100], [255, 0, 0, 100]]; }),
+        ]),
+        ("04_atmen.lua", "Atmen: Alles pulsiert sanft in einer Farbe.", vec![
+            l("breathing", &|x| { x.speed = 12; x.cols = vec![[150, 0, 255, 100]]; }),
+        ]),
+        ("05_deutschland.lua", "Deutschland: Schwarz-Rot-Gold; gedrückte Tasten leuchten weiß, die Nachbarn glimmen kurz mit.", vec![
+            l("wave", &|x| { x.speed = 0; x.angle = 90; x.width = 60;
+                x.cols = vec![[1, 1, 1, 100], [1, 1, 1, 100], [255, 0, 0, 100], [255, 0, 0, 100], [255, 170, 0, 100], [255, 170, 0, 100]];
+                x.stops = Some(vec![0.0, 0.32, 0.33, 0.62, 0.63, 1.0]); }),
+            l("event", &|x| { x.trigger = "keydown".into(); x.target = "near".into(); x.mode = "fade".into(); x.dur = "short".into(); x.alpha = 70; x.cols = vec![white]; }),
+            l("event", &|x| { x.trigger = "hold".into(); x.target = "self".into(); x.mode = "fade".into(); x.dur = "short".into(); x.cols = vec![white]; }),
+        ]),
+    ]
+}
+
+/// Preset-Datei: eigene Kopfzeile ("-- Name: Beschreibung") + Editor-Format.
+#[cfg(test)]
+pub fn generate_named(head: &str, layers: &[Layer]) -> String { format!("-- {head}\n{}", generate(layers)) }
+
 /// Liest die LAYERS-Tabelle eines Skripts (Editor-Format). Der Rest des Skripts wird nur gelesen, nie ausgefuehrt.
 pub fn parse(src: &str) -> Result<Vec<Layer>, String> {
     let start = src.find("local LAYERS").ok_or("Keine LAYERS-Tabelle – dieses Skript stammt nicht aus dem Editor")?;
@@ -157,6 +190,45 @@ mod tests {
             }
         }
         assert!(parse("print('x')").is_err());
+    }
+
+    /// Schreibt scripts/01-05 neu (nach Aenderungen an Engine oder builtin_presets): cargo test -- --ignored presets_schreiben
+    #[test]
+    #[ignore]
+    fn presets_schreiben() {
+        for (f, head, ls) in builtin_presets() {
+            std::fs::write(format!("{}/scripts/{f}", env!("CARGO_MANIFEST_DIR")), generate_named(head, &ls)).unwrap();
+        }
+    }
+
+    #[test]
+    fn mitgelieferte_presets_sind_aktuell() {
+        let files = [include_str!("../scripts/01_klick_welle.lua"), include_str!("../scripts/02_reaktiv.lua"),
+                     include_str!("../scripts/03_regenbogen_welle.lua"), include_str!("../scripts/04_atmen.lua"),
+                     include_str!("../scripts/05_deutschland.lua")];
+        for ((_, head, ls), src) in builtin_presets().iter().zip(files) {
+            assert_eq!(src.replace("\r\n", "\n"), generate_named(head, ls).replace("\r\n", "\n"), "scripts neu erzeugen: presets_schreiben");
+            assert_eq!(parse(src).unwrap().len(), ls.len());
+        }
+    }
+
+    #[test]
+    fn presets_laufen_und_faerben_die_maus() {
+        let keys: Vec<(String, f32, f32)> = (0..30).map(|i| (format!("k{i}"), (i % 10) as f32 + 0.5, (i / 10) as f32 + 0.5)).collect();
+        let dir = std::env::temp_dir().join(format!("mk_preset_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (f, head, ls) in builtin_presets() {
+            let p = dir.join(f);
+            std::fs::write(&p, generate_named(head, &ls)).unwrap();
+            let sc = crate::script::Script::load(&p, &keys, (10., 3.), Default::default()).unwrap();
+            sc.call("on_start", ()).unwrap();
+            sc.call("on_key_down", "k5").unwrap();
+            for _ in 0..30 { sc.call("on_tick", 0.05).unwrap(); }
+            let m = sc.io.borrow().mouse;
+            if f == "05_deutschland.lua" { assert!(m[0][0] > 200 && m[0][2] < 50, "{f}: Mausrad {m:?}"); } // Mitte = rot
+            if f != "01_klick_welle.lua" { assert_ne!(m, [[0; 3]; 2], "{f}: Maus bleibt dunkel"); }
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

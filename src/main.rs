@@ -40,7 +40,7 @@ const PALETTE: [u32; 18] = [0xff0000, 0xff4000, 0xff8000, 0xffc000, 0xffff00, 0x
     0x0080ff, 0x0000ff, 0x4000ff, 0x8000ff, 0xff00ff, 0xff0080, 0xffffff, 0x808080, 0x402000];
 static FINGERPRINT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
-fn set_scale(v: f32) { SCALE.store(v.clamp(0.85, 2.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
+fn set_scale(v: f32) { SCALE.store(v.clamp(0.6, 2.0).to_bits(), std::sync::atomic::Ordering::Relaxed); }
 /// Pixel mit Skalierung: alle Masse wachsen/schrumpfen mit der Fenstergroesse (Basis 1360x780).
 pub(crate) fn sp(v: f32) -> Pixels { px(v * f32::from_bits(SCALE.load(std::sync::atomic::Ordering::Relaxed))) }
 const UM: f32 = 33.0; // ... im LED-Check-Dialog
@@ -67,7 +67,13 @@ const EXAMPLES: [(&str, &str); 9] = [
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
 
 /// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
-const LEGACY: [(&str, &str); 2] = [
+const LEGACY: [(&str, &str); 7] = [
+    // Code-Fassungen vor den Animation-Presets (jetzt Ebenen, im Editor visuell bearbeitbar)
+    ("01_klick_welle.lua", "2596f5638573bc5b7ae81c9e092fa64e32c1dfb0f3698395d7224c3a469a26eb"),
+    ("02_reaktiv.lua", "d91ff9819fa187a8cec4f278cfb475d846a8c9169294f54cf94665003a11b1f4"),
+    ("03_regenbogen_welle.lua", "5820b3c3ba3aadae1e650e3386cb47fc7a44871d862b113924dd961f4bd80de5"),
+    ("04_atmen.lua", "a73112c150f5935615c933d1f7e947c1a2b622542dbf1f3e3b483a1341a47783"),
+    ("05_deutschland.lua", "da8ad28cdce2982e9390a8913f7f1b2a05a4aca01be7070c0066a0dd5cbb12be"),
     ("05_deutschland.lua", "8790a74a0a9e10c37be11404436e58bc91ca0d3bd63f5d5d942a61fad831f8ed"),
     ("05_deutschland.lua", "bc62f08d71ac28bea745d228702c35c78c50a0eb8a1193d6e59b7c06cd15ef1e"),
 ];
@@ -144,6 +150,7 @@ struct Studio {
     profs: Vec<store::Profile>,
     remaps: Vec<(String, store::Action)>,
     only_free: bool,
+    last_key: (String, bool), // LED-Check: zuletzt empfangene Taste, im Layout gefunden?
     macros: Vec<store::Macro>,
     fid: Option<&'static str>, // aktives Textfeld
     ftext: String,
@@ -178,7 +185,7 @@ impl Studio {
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
             scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now(),
-            set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], only_free: true, macros: vec![], fid: None, ftext: String::new(),
+            set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], only_free: true, last_key: (String::new(), true), macros: vec![], fid: None, ftext: String::new(),
             cmodal: false, hsv: (0., 1., 1.), pmodal: false, pname: String::new(), aexe: String::new(), apps: vec![], fg_exe: String::new(),
             kmodal: false, ksel: None, kmode: keyedit::KMode::None, kpend: vec![], msel: None, mdelay: 100, paused: false,
             emodal: false, eff: fxpanel::Eff::default(), fp_seen: 0, page: 0, sect: 0 };
@@ -216,6 +223,7 @@ impl Studio {
         if std::env::args().any(|a| a == "keysedit") { s.kmodal = true; }
         if std::env::args().any(|a| a == "effects") { s.emodal = true; }
         if std::env::args().any(|a| a == "picker") { s.cmodal = true; }
+        if std::env::args().any(|a| a == "autoscan") { s.page = 1; s.modal = true; s.auto = Some((0, Instant::now() + Duration::from_secs(600))); }
         updater::start(&s.upd);
         updater::watch(&s.upd);
         s.modal = s.modal || std::env::args().any(|a| a == "--modal" || a == "modal"); // Debug: Dialog direkt oeffnen
@@ -372,7 +380,7 @@ impl Studio {
                 sc.io.borrow_mut().mouse = self.mcolors;
                 match sc.call("on_start", ()) {
                     Ok(_) => {
-                        self.smsg = (format!("Skript „{}“ läuft", sc.name), false);
+                        self.smsg = (String::new(), false); // "Läuft: …" steht schon oben im Animation-Tab
                         self.rainbow = None;
                         self.last_tick = Instant::now();
                         self.poller = Some(keys::Poller::start());
@@ -507,12 +515,23 @@ impl Studio {
             Ok(_) => format!("Zuordnung gespeichert ({})", self.file("map")), Err(e) => format!("Fehler: {e}") };
     }
     fn auto_key(&mut self, id: &str) {
-        let Some((s, _)) = self.auto else { return };
-        if let Some(k) = self.layout.keys.iter().find(|k| k.id == id) { self.assign(k.id, s); self.auto_next(s); }
+        let found = self.layout.keys.iter().find(|k| k.id == id).map(|k| (k.id, k.label));
+        self.last_key = (found.map_or(id.to_string(), |k| k.1.to_string()), found.is_some());
+        let Some((k, _)) = found else { return };
+        match self.auto {
+            Some((s, _)) => { self.assign(k, s); self.auto_next(s); }
+            // ohne Auto-Scan: gedrueckte Taste im Diagramm auswaehlen (zeigt, dass sie erkannt wird)
+            None if self.modal => { self.sel = Some(k); if let Some(&s) = self.map.get(k) { self.slot = s; if self.test { self.push(); } } }
+            None => {}
+        }
     }
     fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        if let Some(p) = std::env::var_os("MK_KEYLOG") { // Diagnose: empfangene Tasten protokollieren
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "key={:?} char={:?} auto={:?}", ev.keystroke.key, ev.keystroke.key_char, self.auto.map(|a| a.0)); }
+        }
         if self.field_key(ev) { cx.notify(); return; }
-        if self.auto.is_none() { return; }
+        if self.auto.is_none() && !self.modal { return; }
         let ks = &ev.keystroke;
         let mut id = ks.key.to_lowercase();
         if id == "space" || id == " " { id = "space".into(); }
@@ -523,7 +542,7 @@ impl Studio {
     fn on_mods(&mut self, ev: &ModifiersChangedEvent, cx: &mut Context<Self>) {
         let (old, new) = (self.mods, ev.modifiers);
         self.mods = new;
-        if self.auto.is_none() { return; }
+        if self.auto.is_none() && !self.modal { return; }
         let pick = |a: &'static str, b: &'static str, this: &Self| if this.map.get(a).is_some_and(|&s| Some(s) == this.auto.map(|x| x.0)) || !this.map.contains_key(a) { a } else { b };
         if new.control && new.alt && !(old.control && old.alt) { self.auto_key("ralt"); } // AltGr = Strg + Alt
         else if new.shift && !old.shift { let id = pick("lshift", "rshift", self); self.auto_key(id); }
@@ -566,7 +585,10 @@ impl Studio {
                 .child(key_face(k, if modal { 11. } else { 13. }, tcol));
             if modal {
                 if let (Some(s), false) = (slot, k.label.is_empty()) { e = e.child(div().text_size(sp(8.)).opacity(0.7).child(format!("{s}"))); }
-                e = e.on_click(cx.listener(move |t, _, _, cx| { t.sel = Some(id); if let Some(&s) = t.map.get(id) { t.slot = s; if t.test { t.push(); } } cx.notify(); }));
+                e = e.on_click(cx.listener(move |t, _, _, cx| {
+                    // Auto-Scan: Klick auf die leuchtende Taste weist den aktuellen Slot zu (falls Windows die Taste nicht meldet)
+                    if let Some((s, _)) = t.auto { t.assign(id, s); t.last_key = (format!("{} (angeklickt)", t.key_label(id)), true); t.auto_next(s); cx.notify(); return; }
+                    t.sel = Some(id); if let Some(&s) = t.map.get(id) { t.slot = s; if t.test { t.push(); } } cx.notify(); }));
             } else {
                 e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.press(id); cx.notify(); }))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, true); cx.notify(); }))
@@ -730,55 +752,72 @@ impl Studio {
             .child(body)
     }
 
+    /// Animation-Presets (Lua-Skripte im Preset-Ordner): abspielen, visuell bearbeiten oder als Code oeffnen.
     fn scripts_panel(&self, cx: &mut Context<Self>) -> Div {
-        let mut list = div().flex().flex_col().gap_2();
+        let mut list = div().grid().grid_cols(if self.scripts.len() > 4 { 2 } else { 1 }).gap_2();
         for (i, p) in self.scripts.iter().enumerate() {
-            let name = p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let src = std::fs::read_to_string(p).unwrap_or_default();
+            let visual = src.contains("local LAYERS");
+            let desc = src.lines().next().and_then(|l| l.strip_prefix("--")).map(|l| l.trim().to_string()).unwrap_or_default();
+            let desc = desc.split_once(": ").map_or(desc.clone(), |(_, d)| d.to_string());
             let running = self.script.as_ref().is_some_and(|s| s.path == *p);
-            let (p1, p2) = (p.clone(), p.clone());
-            list = list.child(div().flex().items_center().justify_between().px_3().py_2().rounded_md().bg(rgb(PANEL2)).border_1()
+            let (p1, p2, p3) = (p.clone(), p.clone(), p.clone());
+            let mut btns = div().flex().gap_2().flex_none()
+                .child(self.btn(("srun", i), if running { "Stopp" } else { "Abspielen" }, !running).on_click(cx.listener(move |t, _, _, cx| {
+                    if running { t.stop_script(); } else { t.start_script(&p2); } cx.notify(); })));
+            btns = if visual {
+                btns.child(self.btn(("sedit", i), "Visuell bearbeiten", false).on_click(cx.listener(move |t, _, _, cx| {
+                    t.set_anim_sub(2); t.editor_load_pub(&p1); cx.notify(); })))
+            } else {
+                btns.child(self.btn(("scode", i), "Code öffnen", false).on_click(cx.listener(move |_, _, _, _| {
+                    spawn_hidden("cmd", &["/C", "start", "", &p3.to_string_lossy()]); })))
+            };
+            list = list.child(div().flex().items_center().justify_between().gap_3().px_3().py_2().rounded_md().bg(rgb(PANEL2)).border_1()
                 .border_color(rgb(if running { OK } else { LINE }))
-                .child(div().flex().items_center().gap_2().text_size(sp(13.))
-                    .child(div().size(sp(8.)).rounded_full().bg(rgb(if running { OK } else { LINE })))
-                    .child(name))
-                .child(div().flex().gap_2()
-                    .child(self.btn(("sedit", i), "Bearbeiten", false).on_click(cx.listener(move |_, _, _, _| {
-                        spawn_hidden("cmd", &["/C", "start", "", &p1.to_string_lossy()]); })))
-                    .child(self.btn(("srun", i), if running { "Stopp" } else { "Start" }, !running).on_click(cx.listener(move |t, _, _, cx| {
-                        if running { t.stop_script(); } else { t.start_script(&p2); } cx.notify(); })))));
+                .child(div().flex().items_center().gap_3().min_w_0()
+                    .child(div().size(sp(8.)).flex_none().rounded_full().bg(rgb(if running { OK } else { LINE })))
+                    .child(div().flex().flex_col().min_w_0()
+                        .child(div().text_size(sp(13.)).child(pages::preset_name(p)))
+                        .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(if visual { desc } else { format!("{desc} · nur als Code bearbeitbar") }))))
+                .child(btns));
         }
-        if self.scripts.is_empty() { list = list.child(div().text_size(sp(13.)).text_color(rgb(MUTED)).child("Keine Skripte im Ordner.")); }
-        let panel = div().w(sp(680.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_4().occlude()
-            .child(div().flex().justify_between().items_center()
-                .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Lua-Skripte"))
-                .child(self.btn("scl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.smodal = false; cx.notify(); }))))
-            .child(div().text_size(sp(13.)).text_color(rgb(MUTED)).child("Skripte färben Tasten programmatisch und reagieren auf Tastendrücke (global, auch in anderen Fenstern, solange ein Skript läuft). Funktionen: on_start(), on_tick(dt), on_key_down(taste), on_key_up(taste) · leds.set/get/fill/clear/keys/pos/size · mouse.set · keyboard.is_down · color.hsv. Speichern im Editor lädt das laufende Skript automatisch neu."))
-            .child(list)
-            .child(div().text_size(sp(12.)).text_color(rgb(if self.smsg.1 { WARN } else { OK })).child(self.smsg.0.clone()))
-            .child(div().flex().justify_end().gap_2()
-                .child(self.btn("sanim", "Animations-Editor", false).on_click(cx.listener(|t, _, _, cx| { t.editor_open(); cx.notify(); })))
-                .child(self.btn("sfolder", "Ordner öffnen", false).on_click(cx.listener(|_, _, _, _| { spawn_hidden("explorer.exe", &[&scripts_dir().to_string_lossy()]); })))
-                .child(self.btn("sreload", "Fehlende Beispiele anlegen", false).on_click(cx.listener(|t, _, _, cx| { ensure_examples(); t.refresh_scripts(); cx.notify(); })))
-                .child(self.btn("sstop", "Skript stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); cx.notify(); })))
-                .child(self.btn("sdone", "Schließen", true).on_click(cx.listener(|t, _, _, cx| { t.smodal = false; cx.notify(); }))));
+        if self.scripts.is_empty() { list = list.child(div().text_size(sp(13.)).text_color(rgb(MUTED)).child("Noch keine Presets. „Beispiele wiederherstellen“ legt die mitgelieferten an.")); }
+        let panel = div().p_4().bg(rgb(PANEL)).flex().flex_col().gap_3()
+            .child(div().flex().flex_wrap().items_center().justify_between().gap_2()
+                .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child("Animation-Presets"))
+                .child(div().flex().flex_wrap().gap_2()
+                    .child(self.btn("sstop", "Animation stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); cx.notify(); })))
+                    .child(self.btn("sfolder", "Preset-Ordner öffnen", false).on_click(cx.listener(|_, _, _, _| { spawn_hidden("explorer.exe", &[&scripts_dir().to_string_lossy()]); })))
+                    .child(self.btn("sreload", "Beispiele wiederherstellen", false).on_click(cx.listener(|t, _, _, cx| { ensure_examples(); t.refresh_scripts(); cx.notify(); })))
+                    .child(self.btn("snew", "+ Neues Preset", true).on_click(cx.listener(|t, _, _, cx| {
+                        t.alayers = vec![anim::Layer::new("wave")]; t.asel = 0; t.aname.clear(); t.set_anim_sub(2); cx.notify(); })))))
+            .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Abspielen startet ein Preset auf der Tastatur. „Visuell bearbeiten“ öffnet es im Editor – ohne Code. Presets reagieren auch auf Tastendrücke in anderen Fenstern, solange Magic Keys läuft."))
+            .when(!self.smsg.0.is_empty(), |d| d.child(div().text_size(sp(12.)).text_color(rgb(if self.smsg.1 { WARN } else { OK })).child(self.smsg.0.clone())))
+            .child(list);
         self.host(panel)
     }
 
     fn modal_panel(&self, cx: &mut Context<Self>) -> Div {
         let n = self.kb.as_ref().map_or(NLED, |k| k.nled);
         let sel_label = self.sel.and_then(|id| self.layout.keys.iter().find(|k| k.id == id)).map_or("–", |k| k.label);
-        let progress = self.auto.map(|(s, _)| format!("Auto-Scan: LED {} von {n} leuchtet – drücke diese Taste (3 s warten = überspringen)", s + 1));
+        let progress = self.auto.map(|(s, _)| format!("Auto-Scan: LED {} von {n} leuchtet – drücke diese Taste oder klicke sie im Diagramm an (3 s warten = überspringen)", s + 1));
         let panel = div().w(sp(self.layout.w * UM + 60.)).min_w(sp(640.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
             .flex().flex_col().gap_4().occlude()
             .child(div().flex().justify_between().items_center()
                 .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("LED-Positionen prüfen"))
                 .child(self.btn("mclose", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.modal = false; t.test = false; t.auto = None; t.push(); cx.notify(); }))))
             .when(self.sel.is_some_and(|id| !self.map.contains_key(id)), |d| d.child(div().p_3().rounded_lg().bg(rgb(0x1d2a1f)).border_1().border_color(rgb(OK)).text_size(sp(13.))
-                .child(format!("„{sel_label}“ hat noch keine LED. Auf die Tastatur schauen und „Nächster Slot“ klicken, bis diese Taste leuchtet – dann „Taste zuweisen“. Es werden nur freie LEDs durchgegangen."))))
+                .child(format!("„{sel_label}“ hat noch keine LED. Auf die Tastatur schauen und „Nächster Slot“ klicken, bis diese Taste leuchtet – dann „Taste zuweisen“. Leuchtet sie bei keinem freien Slot, „Nur freie: aus“ schalten: ihre LED ist dann gerade einer anderen Taste zugeordnet."))))
             .child(div().text_size(sp(13.)).text_color(rgb(MUTED)).child("Taste im Diagramm wählen, dann einen LED-Slot testen. Leuchtet die falsche Taste, Slot ändern und zuweisen. Oder „Auto-Scan“: die leuchtende Taste einfach drücken."))
             .child(div().p_4().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.keyboard(cx, UM, true)))
             .child(div().flex().flex_wrap().items_center().justify_between().gap_3()
-                .child(div().text_size(sp(13.)).whitespace_nowrap().child(format!("Gewählte Taste: {sel_label}")))
+                .child(div().flex().flex_col().gap_1()
+                    .child(div().text_size(sp(13.)).whitespace_nowrap().child(format!("Gewählte Taste: {sel_label}")))
+                    .child(div().text_size(sp(11.)).whitespace_nowrap().text_color(rgb(if self.last_key.1 { MUTED } else { WARN })).child(match &self.last_key {
+                        (k, _) if k.is_empty() => "Taste auf der Tastatur drücken, um sie hier zu wählen".to_string(),
+                        (k, true) => format!("Zuletzt erkannt: {k}"),
+                        (k, false) => format!("Erkannt: „{k}“ – nicht im Layout, Taste im Diagramm anklicken"),
+                    })))
                 .child(div().flex().flex_wrap().items_center().gap_2()
                     .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("LED-Slot"))
                     .child(div().w(sp(64.)).py_1().rounded_md().border_1().border_color(rgb(LINE)).bg(rgb(BG)).text_center().child(format!("{}", self.slot)))
@@ -806,7 +845,11 @@ impl Render for Studio {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let vw: f32 = w.viewport_size().width.into();
         let vh: f32 = w.viewport_size().height.into();
-        set_scale((vw / 1360.).min(vh / 780.));
+        set_scale((vw / 1360.).min(vh / 810.));
+        // Abstaende (p_4, gap_2 ...) sind rem-basiert: mitskalieren, damit der ganze Tab immer ins Fenster passt
+        w.set_rem_size(sp(16.));
+        // LED-Check offen: Tastendruecke sollen ankommen (Taste druecken = Taste waehlen)
+        if self.modal && !self.focus.is_focused(w) { w.focus(&self.focus, cx); }
         if (self.amodal || self.emodal || self.kmodal || self.smodal) && self.page != 1 { self.page = 1; self.menu = false; }
         div().id("root").size_full().relative().bg(rgb(BG)).text_color(rgb(TEXT)).flex().flex_col()
             .track_focus(&self.focus)
@@ -865,7 +908,7 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1360.), px(780.)), cx);
         cx.open_window(
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("Magic Keys".into()), appears_transparent: true, ..Default::default() }), window_min_size: Some(size(px(1160.), px(680.))), ..Default::default() },
+                titlebar: Some(TitlebarOptions { title: Some("Magic Keys".into()), appears_transparent: true, ..Default::default() }), window_min_size: Some(size(px(960.), px(560.))), ..Default::default() },
             |window, cx| { let v = cx.new(|cx| Studio::new(cx)); let f = v.read(cx).focus.clone(); window.focus(&f, cx); v },
         ).detach_and_log_err(cx);
         cx.activate(true);

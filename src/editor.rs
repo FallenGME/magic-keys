@@ -10,6 +10,7 @@ impl Studio {
         if self.alayers.is_empty() { self.alayers = vec![Layer::new("wave")]; self.asel = 0; }
         self.amodal = true;
         self.smodal = false;
+        self.emodal = false;
         self.editor_apply();
     }
 
@@ -25,6 +26,15 @@ impl Studio {
         if self.smsg.1 { self.amsg = self.smsg.clone(); } else { self.amsg = ("Vorschau läuft – Änderungen wirken sofort".into(), false); }
     }
 
+    /// Taste in die gewaehlte Ebene aufnehmen bzw. herausnehmen (Klick auf die grosse Tastatur).
+    pub fn layer_toggle_key(&mut self, id: &str, all: &[String]) {
+        self.edit(|l| {
+            let mut v = l.keys.take().unwrap_or_else(|| all.to_vec());
+            if let Some(p) = v.iter().position(|x| x == id) { v.remove(p); } else { v.push(id.to_string()); }
+            l.keys = Some(v);
+        });
+    }
+
     fn edit(&mut self, f: impl FnOnce(&mut Layer)) {
         if let Some(l) = self.alayers.get_mut(self.asel) { f(l); }
         self.editor_apply();
@@ -37,7 +47,7 @@ impl Studio {
         } else { self.aname.clone() };
         let p = dir.join(format!("{name}.lua"));
         match std::fs::write(&p, anim::generate(&self.alayers)) {
-            Ok(_) => { self.aname = name.clone(); self.refresh_scripts(); self.start_script(&p); self.amsg = (format!("Gespeichert als {name}.lua (Ordner „Skripte“)"), false); }
+            Ok(_) => { self.aname = name.clone(); self.refresh_scripts(); self.start_script(&p); self.amsg = (format!("Als Preset „{}“ gespeichert", pages::preset_name(&p)), false); }
             Err(e) => self.amsg = (format!("Speichern fehlgeschlagen: {e}"), true),
         }
     }
@@ -206,20 +216,26 @@ impl Studio {
             let name = p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             lib = lib.child(self.btn(("alib", i), &name, false).on_click(cx.listener(move |t, _, _, cx| { t.editor_load(&p2); cx.notify(); })));
         }
-        let panel = div().w(sp(1300.)).max_h(sp(720.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
-            .child(div().flex().justify_between().items_center()
-                .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Animations-Editor"))
-                .child(self.btn("aclose", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.amodal = false; cx.notify(); }))))
+        let big = self.device_photo().is_some(); // Tasten waehlt man dann oben auf der grossen Tastatur
+        let title = if self.aname.is_empty() { "Neues Preset".to_string() } else { format!("Preset: {}", pages::preset_name(Path::new(&self.aname))) };
+        let panel = div().p_4().bg(rgb(PANEL)).flex().flex_col().gap_3()
+            .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title))
             .child(div().flex().flex_wrap().gap_5().items_start()
-                .child(self.layer_list(cx)).child(self.param_panel(cx)).child(self.key_picker(cx)))
-            .child(div().flex().items_center().gap_2().child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Laden:")).child(lib))
-            .child(div().flex().items_center().justify_between()
+                .child(self.layer_list(cx)).child(self.param_panel(cx))
+                .child(if big { div().flex().flex_col().gap_2()
+                    .child(div().text_size(sp(13.)).font_weight(FontWeight::SEMIBOLD).child("Tasten dieser Ebene"))
+                    .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Oben auf der Tastatur anklicken."))
+                    .child(div().flex().gap_1()
+                        .child(self.btn("kall", "Alle", false).on_click(cx.listener(|t, _, _, cx| { t.edit(|l| l.keys = None); cx.notify(); })))
+                        .child(self.btn("knone", "Keine", false).on_click(cx.listener(|t, _, _, cx| { t.edit(|l| l.keys = Some(vec![])); cx.notify(); }))))
+                } else { self.key_picker(cx) }))
+            .child(div().flex().flex_wrap().items_center().gap_2().child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Preset laden:")).child(lib))
+            .child(div().flex().flex_wrap().items_center().justify_between().gap_2()
                 .child(div().text_size(sp(12.)).text_color(rgb(if self.amsg.1 { WARN } else { OK })).child(self.amsg.0.clone()))
-                .child(div().flex().gap_2()
+                .child(div().flex().flex_wrap().gap_2()
                     .child(self.btn("anew", "Neu", false).on_click(cx.listener(|t, _, _, cx| { t.alayers = vec![Layer::new("wave")]; t.asel = 0; t.aname.clear(); t.editor_apply(); cx.notify(); })))
                     .child(self.btn("astop", "Vorschau stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); t.amsg = ("Vorschau gestoppt".into(), false); cx.notify(); })))
-                    .child(self.btn("afolder", "Skripte öffnen", false).on_click(cx.listener(|_, _, _, _| { spawn_hidden("explorer.exe", &[&scripts_dir().to_string_lossy()]); })))
-                    .child(self.btn("asave", "Als Lua-Skript speichern", true).on_click(cx.listener(|t, _, _, cx| { t.editor_save(); cx.notify(); })))));
+                    .child(self.btn("asave", "Als Preset speichern", true).on_click(cx.listener(|t, _, _, cx| { t.editor_save(); cx.notify(); })))));
         self.host(panel)
     }
 }

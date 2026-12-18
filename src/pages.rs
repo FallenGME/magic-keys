@@ -18,24 +18,46 @@ pub fn zone_ids(name: &str, keys: &[layout::Key]) -> Vec<&'static str> {
 }
 pub const ZONES: [&str; 7] = ["Alle", "WASD", "QWERTZ", "Zahlenblock", "Pfeile", "F-Tasten", "Ziffern"];
 
+/// Breite der Tastatur-Ansicht so, dass sie hoechstens `max_h` hoch wird (Grundmass, wird mit sp() skaliert).
+/// Anzeigename eines Presets: "03_regenbogen_welle.lua" -> "Regenbogen welle".
+pub fn preset_name(p: &std::path::Path) -> String {
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let s = stem.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches('_');
+    let words: Vec<String> = s.split('_').filter(|w| !w.is_empty()).map(|w| { let mut c = w.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str()) }).collect();
+    if words.is_empty() { stem } else { words.join(" ") }
+}
+
+pub fn kb_width(ph: &photo::Photo, max_h: f32) -> f32 { (max_h * ph.w / ph.h).min(980.) }
+
 fn hexrgb(h: &str) -> Option<u32> { u32::from_str_radix(h.trim_start_matches('#'), 16).ok() }
 
 impl Studio {
     /// Die vier Funktionsseiten (frueher Dialoge) laufen jetzt als Tab im Inhaltsbereich.
     pub fn host(&self, panel: Div) -> Div { panel.w_full() } // Seite scrollt (pagebody), das Panel waechst mit
 
-    /// 0 Beleuchtung, 1 Geraeteeinstellungen, 2 Effekte, 3 Animation, 4 Tasten & Makros, 5 Skripte
+    /// 0 Beleuchtung, 1 Geraeteeinstellungen, 3 Animation (Effekte / Presets / Editor), 4 Tasten & Makros
     pub fn active_sect(&self) -> u8 {
-        if self.amodal { 3 } else if self.emodal { 2 } else if self.kmodal { 4 } else if self.smodal { 5 } else { self.sect }
+        if self.amodal || self.emodal || self.smodal { 3 } else if self.kmodal { 4 } else { self.sect }
+    }
+
+    /// Unter-Tab im Animation-Tab: 0 Effekte, 1 Animation-Presets, 2 Editor
+    pub fn anim_sub(&self) -> u8 { if self.emodal { 0 } else if self.smodal { 1 } else { 2 } }
+
+    pub fn set_anim_sub(&mut self, n: u8) {
+        self.emodal = false; self.smodal = false; self.amodal = false; self.kmodal = false; self.menu = false;
+        match n {
+            0 => self.emodal = true,
+            1 => { self.refresh_scripts(); self.smodal = true; }
+            _ => self.editor_open(),
+        }
     }
 
     pub fn open_sect(&mut self, n: u8) {
         self.amodal = false; self.emodal = false; self.kmodal = false; self.smodal = false; self.menu = false;
         match n {
-            2 => self.emodal = true,
-            3 => self.editor_open(),
+            2 | 3 => self.set_anim_sub(0),
             4 => self.kmodal = true,
-            5 => { self.refresh_scripts(); self.smodal = true; }
+            5 => self.set_anim_sub(1),
             _ => self.sect = n,
         }
     }
@@ -155,16 +177,13 @@ impl Studio {
             .child(self.sect_item("s_light", "Beleuchtung", cur == 0).on_click(cx.listener(|t, _, _, cx| { t.open_sect(0); cx.notify(); })));
         if !mouse {
             menu = menu
-                .child(self.sect_item("s_fx", "Effekte", cur == 2).on_click(cx.listener(|t, _, _, cx| { t.open_sect(2); cx.notify(); })))
-                .child(self.sect_item("s_anim", "Animation", cur == 3).on_click(cx.listener(|t, _, _, cx| { t.open_sect(3); cx.notify(); })))
-                .child(self.sect_item("s_keys", "Tasten & Makros", cur == 4).on_click(cx.listener(|t, _, _, cx| { t.open_sect(4); cx.notify(); })))
-                .child(self.sect_item("s_scr", if self.script.is_some() { "● Skripte" } else { "Skripte" }, cur == 5)
-                    .on_click(cx.listener(|t, _, _, cx| { t.open_sect(5); cx.notify(); })));
+                .child(self.sect_item("s_anim", if self.script.is_some() { "● Animation" } else { "Animation" }, cur == 3).on_click(cx.listener(|t, _, _, cx| { t.open_sect(3); cx.notify(); })))
+                .child(self.sect_item("s_keys", "Tasten & Makros", cur == 4).on_click(cx.listener(|t, _, _, cx| { t.open_sect(4); cx.notify(); })));
         }
         menu = menu.child(self.sect_item("s_set", "Geräteeinstellungen", cur == 1).on_click(cx.listener(|t, _, _, cx| { t.open_sect(1); cx.notify(); })));
 
-        let content = if !mouse && cur == 2 { self.effects_panel(cx) } else if !mouse && cur == 3 { self.editor_panel(cx) }
-            else if !mouse && cur == 4 { self.keys_panel(cx) } else if !mouse && cur == 5 { self.scripts_panel(cx) }
+        let content = if !mouse && cur == 3 { self.anim_page(cx) }
+            else if !mouse && cur == 4 { self.keys_panel(cx) }
             else if cur == 1 { self.device_settings(cx, mouse) } else if mouse {
             div().flex().flex_col().gap_4().child(div().flex().child(self.mouse_card(cx))).child(self.controls(cx, true))
         } else {
@@ -179,13 +198,44 @@ impl Studio {
                         .child(div().size(sp(14.)).rounded_sm().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
                         .child(format!("Klicken oder ziehen färbt · Rechtsklick löscht{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED – anklicken zum Zuweisen") } else { String::new() }))))
                     .child(div().flex().justify_center().child(match self.device_photo() {
-                        Some(ph) => self.photo_keyboard(cx, &ph, 980., false),
+                        Some(ph) => self.photo_keyboard(cx, &ph, kb_width(&ph, 300.), photo::KbMode::Paint),
                         None => self.chassis(self.keyboard(cx, 40., false), 40.),
                     })))
                 .child(self.controls(cx, false))
         };
         div().flex_1().min_w_0().min_h_0().flex().flex_col().child(tabs)
             .child(div().flex_1().min_w_0().min_h_0().flex().child(menu).child(div().id("pagebody").flex_1().min_w_0().min_h_0().p_5().overflow_y_scroll().child(content)))
+    }
+
+    /// Animation-Tab: Live-Tastatur oben, darunter Effekte, Animation-Presets oder der visuelle Editor.
+    fn anim_page(&self, cx: &mut Context<Self>) -> Div {
+        let sub = self.anim_sub();
+        let mut tabs = div().flex().flex_wrap().gap_1();
+        for (i, name) in ["Effekte", "Animation-Presets", "Editor"].into_iter().enumerate() {
+            let n = i as u8;
+            tabs = tabs.child(self.btn(("asub", i), name, sub == n).on_click(cx.listener(move |t, _, _, cx| { t.set_anim_sub(n); cx.notify(); })));
+        }
+        let status = match self.script.as_ref().map(|s| (s.path.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default(), preset_name(&s.path))) {
+            Some((stem, _)) if stem == "vorschau" => "Läuft: Vorschau aus dem Editor".to_string(),
+            Some((stem, _)) if stem == "effekt_aktiv" => "Läuft: Effekt".into(),
+            Some((_, name)) => format!("Läuft: {name}"),
+            None => "Keine Animation aktiv".into(),
+        };
+        let preview = match self.device_photo() {
+            Some(ph) => self.photo_keyboard(cx, &ph, kb_width(&ph, if sub == 2 { 210. } else { 180. }), if sub == 2 { photo::KbMode::Layer } else { photo::KbMode::View }),
+            None => self.chassis(self.keyboard(cx, 30., false), 30.),
+        };
+        let body = match sub { 0 => self.effects_panel(cx), 1 => self.scripts_panel(cx), _ => self.editor_panel(cx) };
+        div().flex().flex_col().gap_4()
+            .child(div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL))
+                .child(div().flex().flex_wrap().items_center().justify_between().gap_2()
+                    .child(tabs)
+                    .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(if self.script.is_some() { OK } else { MUTED }))
+                        .child(div().size(sp(8.)).rounded_full().bg(rgb(if self.script.is_some() { OK } else { LINE }))).child(status)))
+                .child(div().flex().justify_center().child(preview))
+                .when(sub == 2, |d| d.child(div().text_size(sp(11.)).text_color(rgb(MUTED)).text_center()
+                    .child("Tasten anklicken nimmt sie in die gewählte Ebene auf oder heraus. Blau umrandet = gehört zur Ebene, blass = nicht."))))
+            .child(body)
     }
 
     fn device_settings(&self, cx: &mut Context<Self>, mouse: bool) -> Div {

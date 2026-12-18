@@ -1,0 +1,180 @@
+//! Seitenaufbau im Stil einer Geraete-Zentrale: Home (Profile + Geraete-Kacheln) und Geraeteseite
+//! (Geraete-Tabs, Abschnittsmenue links, Tastatur gross, Beleuchtungs-Karten darunter).
+use super::*;
+
+/// Schnellzonen: Name -> Tasten-IDs (je Layout leicht verschieden).
+pub fn zone_ids(name: &str, keys: &[layout::Key]) -> Vec<&'static str> {
+    let de = layout::kind() == layout::Kind::IsoDe;
+    let fixed: Vec<&str> = match name {
+        "WASD" => vec!["w", "a", "s", "d"],
+        "QWERTZ" => vec!["q", "w", "e", "r", "t", if de { "z" } else { "y" }],
+        "Zahlenblock" => vec!["numlock", "n/", "n*", "n-", "n+", "nenter", "n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9", "n."],
+        "Pfeile" => vec!["up", "down", "left", "right"],
+        "F-Tasten" => vec!["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"],
+        "Ziffern" => vec!["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        _ => return keys.iter().filter(|k| !k.label.is_empty()).map(|k| k.id).collect(),
+    };
+    keys.iter().filter(|k| fixed.contains(&k.id)).map(|k| k.id).collect()
+}
+pub const ZONES: [&str; 7] = ["Alle", "WASD", "QWERTZ", "Zahlenblock", "Pfeile", "F-Tasten", "Ziffern"];
+
+fn hexrgb(h: &str) -> Option<u32> { u32::from_str_radix(h.trim_start_matches('#'), 16).ok() }
+
+impl Studio {
+    pub fn zone_paint(&mut self, name: &str) {
+        if self.script.is_some() { self.status = "Ein Skript läuft – es färbt die Tasten. Skript stoppen, dann Zonen nutzen.".into(); return; }
+        let ids = zone_ids(name, &self.layout.keys);
+        let c = self.cur;
+        for id in ids { if let Some(&s) = self.map.get(id) { self.colors[s] = c; } }
+        self.rainbow = None;
+        self.push();
+    }
+
+    /// Verkleinerte, nicht klickbare Tastatur (Kachel auf Home).
+    fn keyboard_preview(&self, u: f32) -> Div {
+        let mut d = div().relative().w(sp(self.layout.w * u)).h(sp(self.layout.h * u));
+        for k in &self.layout.keys {
+            let c = self.key_color(k.id);
+            let on = c != [0, 0, 0];
+            d = d.child(div().absolute().left(sp(k.x * u)).top(sp(k.y * u)).w(sp(k.w * u - 1.5)).h(sp(k.h * u - 1.5)).rounded(sp(1.5))
+                .bg(if on { fill(c) } else { rgb(0x2b2b2b) }));
+        }
+        d
+    }
+
+    fn profile_art(p: &store::Profile) -> Background {
+        let lit: Vec<u32> = p.colors.iter().filter_map(|h| hexrgb(h)).filter(|c| *c != 0 && *c != 0x010101).collect();
+        if lit.is_empty() { return linear_gradient(90., linear_color_stop(rgb(0x2b2b2b), 0.), linear_color_stop(rgb(0x1f1f1f), 1.)); }
+        let (a, b) = (lit[lit.len() / 4], lit[lit.len() * 3 / 4]);
+        linear_gradient(90., linear_color_stop(rgb(a), 0.), linear_color_stop(rgb(b), 1.))
+    }
+
+    pub fn home(&self, cx: &mut Context<Self>) -> Div {
+        let mut tiles = div().flex().flex_wrap().gap_2().w(sp(264.));
+        for (i, p) in self.profs.iter().enumerate() {
+            let on = p.name == self.set.active;
+            let name = p.name.clone();
+            tiles = tiles.child(div().id(("prof", i)).w(sp(128.)).flex().flex_col().gap_1().cursor_pointer()
+                .child(div().h(sp(64.)).rounded_md().border_2().border_color(rgb(if on { 0xffffff } else { BG })).bg(Self::profile_art(p)))
+                .child(div().text_size(sp(12.)).text_color(rgb(if on { TEXT } else { MUTED })).child(p.name.clone()))
+                .on_click(cx.listener(move |t, _, _, cx| { t.switch_profile(&name); cx.notify(); })));
+        }
+        let side = div().flex().flex_col().gap_3().w(sp(300.)).p_4().bg(rgb(PANEL)).border_r_1().border_color(rgb(LINE))
+            .child(div().flex().items_center().justify_between()
+                .child(div().text_size(sp(16.)).font_weight(FontWeight::SEMIBOLD).child("Profile"))
+                .child(div().id("profplus").size(sp(28.)).flex().items_center().justify_center().rounded_md().cursor_pointer().text_size(sp(18.)).text_color(rgb(MUTED))
+                    .hover(|s| s.bg(rgb(PANEL2)).text_color(rgb(TEXT))).child("+")
+                    .on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; cx.notify(); }))))
+            .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("Ein Profil speichert Farben, Helligkeit, Effekt, Tastenbelegung und Makros."))
+            .child(tiles)
+            .child(self.btn("profman", "Profile verwalten", false).on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; cx.notify(); })));
+
+        let tile = |id: &'static str, title: String, sub: String, art: Div, page: u8, cx: &mut Context<Self>| {
+            div().id(id).w(sp(248.)).h(sp(248.)).p_4().flex().flex_col().gap_2().bg(rgb(PANEL)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))
+                .child(div().text_size(sp(13.)).font_weight(FontWeight::SEMIBOLD).child(title.to_uppercase()))
+                .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(sub))
+                .child(div().flex_1().flex().items_center().justify_center().child(art))
+                .on_click(cx.listener(move |t, _, _, cx| { t.page = page; t.sect = 0; t.menu = false; cx.notify(); }))
+        };
+        let mut grid = div().flex().flex_wrap().gap_2().content_start();
+        if let Some(k) = &self.kb {
+            grid = grid.child(tile("tkb", k.name.clone(), format!("{} · {}", k.status, layout::kind_name(layout::kind())), self.keyboard_preview(8.), 1, cx));
+        }
+        if let Some(m) = &self.mouse {
+            let z = |c: Rgb| div().size(sp(46.)).rounded_full().bg(fill(c)).border_2().border_color(rgb(LINE));
+            let art = div().flex().gap_4().child(z(self.mcolors[0])).child(z(self.mcolors[1]));
+            grid = grid.child(tile("tmouse", m.name.clone(), format!("{} · Mausrad und Logo", m.status), art, 2, cx));
+        }
+        if self.kb.is_none() && self.mouse.is_none() {
+            grid = grid.child(div().w(sp(520.)).p_5().flex().flex_col().gap_3().bg(rgb(PANEL))
+                .child(div().text_size(sp(15.)).font_weight(FontWeight::SEMIBOLD).child("Kein Gerät verbunden"))
+                .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Tastatur oder Maus per USB anschließen, dann „Scannen“ klicken. Neue Geräte werden auch automatisch erkannt. Läuft Razer Synapse, Logitech G HUB oder iCUE, kann es das Gerät blockieren."))
+                .child(self.btn("hscan", "Scannen", true).on_click(cx.listener(|t, _, _, cx| { t.connect(); cx.notify(); }))));
+        }
+        for o in &self.others {
+            grid = grid.child(div().w(sp(248.)).h(sp(120.)).p_4().flex().flex_col().gap_1().bg(rgb(PANEL))
+                .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(o.clone()))
+                .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("Nicht unterstützt")));
+        }
+        div().flex_1().min_w_0().flex().child(side)
+            .child(div().flex_1().min_w_0().flex().flex_col().gap_4().p_5()
+                .child(div().text_size(sp(16.)).font_weight(FontWeight::SEMIBOLD).child("Geräte"))
+                .child(grid))
+    }
+
+    fn sect_item(&self, id: &'static str, label: &str, on: bool) -> Stateful<Div> {
+        div().id(id).flex().items_center().h(sp(34.)).cursor_pointer().text_size(sp(15.))
+            .text_color(rgb(if on { 0xffffff } else { MUTED })).hover(|s| s.text_color(rgb(0xffffff)))
+            .child(div().w(sp(3.)).h(sp(22.)).mr_4().bg(rgb(if on { 0xffffff } else { BG })))
+            .child(label.to_string())
+    }
+
+    pub fn device_page(&self, cx: &mut Context<Self>, mouse: bool) -> Div {
+        // Geraete-Tabs
+        let mut tabs = div().flex().items_end().h(sp(52.)).px_5().gap_1().border_b_1().border_color(rgb(LINE));
+        for (id, name, pg, on) in [(Some(self.kb.as_ref()), "kb", 1u8, !mouse), (Some(self.mouse.as_ref()), "ms", 2u8, mouse)].into_iter()
+            .filter_map(|(d, i, p, o)| d.flatten().map(|k| (i, k.name.clone(), p, o))) {
+            let sid: &'static str = if id == "kb" { "dtab_kb" } else { "dtab_ms" };
+            tabs = tabs.child(div().id(sid).px_4().h_full().flex().flex_col().justify_end().cursor_pointer()
+                .child(div().pb_2().text_size(sp(13.)).text_color(rgb(if on { 0xffffff } else { MUTED })).child(name))
+                .child(div().h(sp(2.)).bg(rgb(if on { 0xffffff } else { BG })))
+                .on_click(cx.listener(move |t, _, _, cx| { t.page = pg; t.sect = 0; cx.notify(); })));
+        }
+        let title = if mouse { self.mouse.as_ref().map(|m| m.name.clone()) } else { self.kb.as_ref().map(|k| k.name.clone()) }.unwrap_or_default();
+        let mut menu = div().flex().flex_col().gap_1().w(sp(230.)).pt_6().pl_5()
+            .child(div().text_size(sp(24.)).mb_4().child(title))
+            .child(self.sect_item("s_light", "Beleuchtung", self.sect == 0).on_click(cx.listener(|t, _, _, cx| { t.sect = 0; cx.notify(); })));
+        if !mouse {
+            menu = menu
+                .child(self.sect_item("s_fx", "Effekte", self.emodal).on_click(cx.listener(|t, _, _, cx| { t.emodal = true; t.menu = false; cx.notify(); })))
+                .child(self.sect_item("s_anim", "Animation", self.amodal).on_click(cx.listener(|t, _, _, cx| { t.editor_open(); t.menu = false; cx.notify(); })))
+                .child(self.sect_item("s_keys", "Tasten & Makros", self.kmodal).on_click(cx.listener(|t, _, _, cx| { t.kmodal = true; t.menu = false; cx.notify(); })))
+                .child(self.sect_item("s_scr", if self.script.is_some() { "● Skripte" } else { "Skripte" }, self.smodal)
+                    .on_click(cx.listener(|t, _, _, cx| { t.refresh_scripts(); t.smodal = true; t.menu = false; cx.notify(); })));
+        }
+        menu = menu.child(self.sect_item("s_set", "Geräteeinstellungen", self.sect == 1).on_click(cx.listener(|t, _, _, cx| { t.sect = 1; cx.notify(); })));
+
+        let content = if self.sect == 1 { self.device_settings(cx, mouse) } else if mouse {
+            div().flex().flex_col().gap_4().child(div().flex().child(self.mouse_card(cx))).child(self.controls(cx, true))
+        } else {
+            let unmapped = self.layout.keys.iter().filter(|k| !k.label.is_empty() && !self.map.contains_key(k.id)).count();
+            div().flex().flex_col().gap_4()
+                .child(div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL))
+                    .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED))
+                        .child(div().size(sp(14.)).rounded_sm().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
+                        .child(format!("Klicken oder ziehen färbt · Rechtsklick löscht{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() })))
+                    .child(div().flex().justify_center().child(self.keyboard(cx, 44., false))))
+                .child(self.controls(cx, false))
+        };
+        div().flex_1().min_w_0().flex().flex_col().child(tabs)
+            .child(div().flex_1().min_w_0().flex().child(menu).child(div().flex_1().min_w_0().p_5().child(content)))
+    }
+
+    fn device_settings(&self, cx: &mut Context<Self>, mouse: bool) -> Div {
+        let card = |title: &str| div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL)).child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()));
+        let mut out = div().flex().flex_col().gap_4();
+        if !mouse && self.proto.full_layout() {
+            let mut row = div().flex().gap_2();
+            for (i, (k, _, name)) in layout::KINDS.iter().enumerate() {
+                let k = *k; let on = layout::kind() == k;
+                row = row.child(self.btn(("lay", i), name, on).on_click(cx.listener(move |t, _, _, cx| { t.set_layout(k); cx.notify(); })));
+            }
+            out = out.child(card("Tastaturlayout").child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Muss zu den aufgedruckten Tasten passen, sonst stimmen die Farben nicht.")).child(row));
+        }
+        if let Some(k) = if mouse { self.mouse.as_ref() } else { self.kb.as_ref() } {
+            let mut caps = card("Fähigkeiten");
+            for (f, st, note) in k.proto.caps(k.status) {
+                let col = match st { "Unterstützt" => OK, "Nicht unterstützt" => WARN, _ => MUTED };
+                caps = caps.child(div().flex().items_center().gap_3().text_size(sp(12.))
+                    .child(div().w(sp(170.)).child(f)).child(div().w(sp(140.)).text_color(rgb(col)).child(st)).child(div().flex_1().text_color(rgb(MUTED)).child(note)));
+            }
+            out = out.child(caps);
+        }
+        if !mouse {
+            out = out.child(card("LED-Positionen").child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Prüft, ob jede Taste die richtige LED ansteuert, und korrigiert die Zuordnung."))
+                .child(div().flex().child(self.btn("check", "LED-Positionen prüfen", false).on_click(cx.listener(|t, _, _, cx| { t.modal = true; t.sel = None; cx.notify(); })))));
+        }
+        out.child(card("Programm").child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(format!("Magic Keys v{}", updater::VERSION)))
+            .child(div().flex().child(self.btn("recheck2", "Nach Updates suchen", false).on_click(cx.listener(|t, _, _, cx| { t.status = "Suche nach Updates …".into(); updater::start(&t.upd); cx.notify(); })))))
+    }
+}

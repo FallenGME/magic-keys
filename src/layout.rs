@@ -11,6 +11,7 @@ static KIND: AtomicU8 = AtomicU8::new(0);
 pub fn set_kind(k: Kind) { KIND.store(KINDS.iter().position(|x| x.0 == k).unwrap_or(0) as u8, Relaxed); }
 pub fn kind() -> Kind { KINDS[KIND.load(Relaxed) as usize % 3].0 }
 pub fn kind_from(id: &str) -> Kind { KINDS.iter().find(|k| k.1 == id).map_or(Kind::IsoDe, |k| k.0) }
+pub fn kind_name(k: Kind) -> &'static str { KINDS.iter().find(|x| x.0 == k).map_or("ISO-DE", |x| x.2) }
 pub fn kind_id(k: Kind) -> &'static str { KINDS.iter().find(|x| x.0 == k).map_or("iso-de", |x| x.1) }
 
 pub struct Key { pub id: &'static str, pub label: &'static str, pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub join: u8 } // join: 1 = oberer, 2 = unterer Teil einer L-foermigen Taste

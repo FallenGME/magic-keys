@@ -210,7 +210,7 @@ impl Studio {
             .child(div().flex().justify_between().items_center()
                 .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Animations-Editor"))
                 .child(self.btn("aclose", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.amodal = false; cx.notify(); }))))
-            .child(div().flex().gap_5().items_start()
+            .child(div().flex().flex_wrap().gap_5().items_start()
                 .child(self.layer_list(cx)).child(self.param_panel(cx)).child(self.key_picker(cx)))
             .child(div().flex().items_center().gap_2().child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Laden:")).child(lib))
             .child(div().flex().items_center().justify_between()
@@ -220,6 +220,6 @@ impl Studio {
                     .child(self.btn("astop", "Vorschau stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); t.amsg = ("Vorschau gestoppt".into(), false); cx.notify(); })))
                     .child(self.btn("afolder", "Skripte öffnen", false).on_click(cx.listener(|_, _, _, _| { spawn_hidden("explorer.exe", &[&scripts_dir().to_string_lossy()]); })))
                     .child(self.btn("asave", "Als Lua-Skript speichern", true).on_click(cx.listener(|t, _, _, cx| { t.editor_save(); cx.notify(); })))));
-        div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)
+        self.host(panel)
     }
 }

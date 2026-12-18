@@ -163,6 +163,6 @@ impl Studio {
                 .child(div().p_2().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.key_diagram(cx)))
                 .child(right))
             .child(div().flex().justify_end().child(self.btn("kdone", "Schließen", true).on_click(cx.listener(|t, _, _, cx| { t.kmodal = false; t.kmode = KMode::None; t.fid = None; cx.notify(); }))));
-        div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)
+        self.host(panel)
     }
 }

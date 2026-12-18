@@ -21,6 +21,25 @@ pub const ZONES: [&str; 7] = ["Alle", "WASD", "QWERTZ", "Zahlenblock", "Pfeile",
 fn hexrgb(h: &str) -> Option<u32> { u32::from_str_radix(h.trim_start_matches('#'), 16).ok() }
 
 impl Studio {
+    /// Die vier Funktionsseiten (frueher Dialoge) laufen jetzt als Tab im Inhaltsbereich.
+    pub fn host(&self, panel: Div) -> Div { panel.w_full().max_h_full() }
+
+    /// 0 Beleuchtung, 1 Geraeteeinstellungen, 2 Effekte, 3 Animation, 4 Tasten & Makros, 5 Skripte
+    pub fn active_sect(&self) -> u8 {
+        if self.amodal { 3 } else if self.emodal { 2 } else if self.kmodal { 4 } else if self.smodal { 5 } else { self.sect }
+    }
+
+    pub fn open_sect(&mut self, n: u8) {
+        self.amodal = false; self.emodal = false; self.kmodal = false; self.smodal = false; self.menu = false;
+        match n {
+            2 => self.emodal = true,
+            3 => self.editor_open(),
+            4 => self.kmodal = true,
+            5 => { self.refresh_scripts(); self.smodal = true; }
+            _ => self.sect = n,
+        }
+    }
+
     pub fn zone_paint(&mut self, name: &str) {
         if self.script.is_some() { self.status = "Ein Skript läuft – es färbt die Tasten. Skript stoppen, dann Zonen nutzen.".into(); return; }
         let ids = zone_ids(name, &self.layout.keys);
@@ -121,33 +140,40 @@ impl Studio {
                 .on_click(cx.listener(move |t, _, _, cx| { t.page = pg; t.sect = 0; cx.notify(); })));
         }
         let title = if mouse { self.mouse.as_ref().map(|m| m.name.clone()) } else { self.kb.as_ref().map(|k| k.name.clone()) }.unwrap_or_default();
-        let mut menu = div().flex().flex_col().gap_1().w(sp(230.)).pt_6().pl_5()
+        let cur = self.active_sect();
+        let mut menu = div().flex().flex_col().gap_1().w(sp(230.)).flex_none().pt_6().pl_5()
             .child(div().text_size(sp(24.)).mb_4().child(title))
-            .child(self.sect_item("s_light", "Beleuchtung", self.sect == 0).on_click(cx.listener(|t, _, _, cx| { t.sect = 0; cx.notify(); })));
+            .child(self.sect_item("s_light", "Beleuchtung", cur == 0).on_click(cx.listener(|t, _, _, cx| { t.open_sect(0); cx.notify(); })));
         if !mouse {
             menu = menu
-                .child(self.sect_item("s_fx", "Effekte", self.emodal).on_click(cx.listener(|t, _, _, cx| { t.emodal = true; t.menu = false; cx.notify(); })))
-                .child(self.sect_item("s_anim", "Animation", self.amodal).on_click(cx.listener(|t, _, _, cx| { t.editor_open(); t.menu = false; cx.notify(); })))
-                .child(self.sect_item("s_keys", "Tasten & Makros", self.kmodal).on_click(cx.listener(|t, _, _, cx| { t.kmodal = true; t.menu = false; cx.notify(); })))
-                .child(self.sect_item("s_scr", if self.script.is_some() { "● Skripte" } else { "Skripte" }, self.smodal)
-                    .on_click(cx.listener(|t, _, _, cx| { t.refresh_scripts(); t.smodal = true; t.menu = false; cx.notify(); })));
+                .child(self.sect_item("s_fx", "Effekte", cur == 2).on_click(cx.listener(|t, _, _, cx| { t.open_sect(2); cx.notify(); })))
+                .child(self.sect_item("s_anim", "Animation", cur == 3).on_click(cx.listener(|t, _, _, cx| { t.open_sect(3); cx.notify(); })))
+                .child(self.sect_item("s_keys", "Tasten & Makros", cur == 4).on_click(cx.listener(|t, _, _, cx| { t.open_sect(4); cx.notify(); })))
+                .child(self.sect_item("s_scr", if self.script.is_some() { "● Skripte" } else { "Skripte" }, cur == 5)
+                    .on_click(cx.listener(|t, _, _, cx| { t.open_sect(5); cx.notify(); })));
         }
-        menu = menu.child(self.sect_item("s_set", "Geräteeinstellungen", self.sect == 1).on_click(cx.listener(|t, _, _, cx| { t.sect = 1; cx.notify(); })));
+        menu = menu.child(self.sect_item("s_set", "Geräteeinstellungen", cur == 1).on_click(cx.listener(|t, _, _, cx| { t.open_sect(1); cx.notify(); })));
 
-        let content = if self.sect == 1 { self.device_settings(cx, mouse) } else if mouse {
+        let content = if !mouse && cur == 2 { self.effects_panel(cx) } else if !mouse && cur == 3 { self.editor_panel(cx) }
+            else if !mouse && cur == 4 { self.keys_panel(cx) } else if !mouse && cur == 5 { self.scripts_panel(cx) }
+            else if cur == 1 { self.device_settings(cx, mouse) } else if mouse {
             div().flex().flex_col().gap_4().child(div().flex().child(self.mouse_card(cx))).child(self.controls(cx, true))
         } else {
             let unmapped = self.layout.keys.iter().filter(|k| !k.label.is_empty() && !self.map.contains_key(k.id)).count();
             div().flex().flex_col().gap_4()
                 .child(div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL))
-                    .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED))
+                    .child(div().flex().items_center().justify_between()
+                        .child(div().flex().items_center().gap_2()
+                            .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(self.kb.as_ref().map_or(String::new(), |k| k.name.clone())))
+                            .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(format!("{} · {} · {} Tasten", self.kb.as_ref().map_or("", |k| k.status), layout::kind_name(layout::kind()), self.layout.keys.iter().filter(|k| !k.label.is_empty()).count()))))
+                        .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED))
                         .child(div().size(sp(14.)).rounded_sm().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
-                        .child(format!("Klicken oder ziehen färbt · Rechtsklick löscht{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() })))
+                        .child(format!("Klicken oder ziehen färbt · Rechtsklick löscht{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() }))))
                     .child(div().flex().justify_center().child(self.keyboard(cx, 44., false))))
                 .child(self.controls(cx, false))
         };
-        div().flex_1().min_w_0().flex().flex_col().child(tabs)
-            .child(div().flex_1().min_w_0().flex().child(menu).child(div().flex_1().min_w_0().p_5().child(content)))
+        div().flex_1().min_w_0().min_h_0().flex().flex_col().child(tabs)
+            .child(div().flex_1().min_w_0().min_h_0().flex().child(menu).child(div().id("pagebody").flex_1().min_w_0().min_h_0().p_5().overflow_y_scroll().child(content)))
     }
 
     fn device_settings(&self, cx: &mut Context<Self>, mouse: bool) -> Div {

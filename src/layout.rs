@@ -87,6 +87,7 @@ pub fn build(proto: Proto) -> Layout {
         }
         maxw = maxw.max(x);
     }
+    if proto == Proto::Logitech { keys.retain(|k| k.label.is_empty() || usage(k.id).is_some()); } // Medientasten/Fn hat die G-Serie nicht
     Layout { keys, w: maxw, h: y + 1.0 }
 }
 

@@ -720,7 +720,7 @@ impl Studio {
                 .child(self.btn("sreload", "Fehlende Beispiele anlegen", false).on_click(cx.listener(|t, _, _, cx| { ensure_examples(); t.refresh_scripts(); cx.notify(); })))
                 .child(self.btn("sstop", "Skript stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); cx.notify(); })))
                 .child(self.btn("sdone", "Schließen", true).on_click(cx.listener(|t, _, _, cx| { t.smodal = false; cx.notify(); }))));
-        div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)
+        self.host(panel)
     }
 
     fn modal_panel(&self, cx: &mut Context<Self>) -> Div {
@@ -763,6 +763,7 @@ impl Render for Studio {
         let vw: f32 = w.viewport_size().width.into();
         let vh: f32 = w.viewport_size().height.into();
         set_scale((vw / 1360.).min(vh / 780.));
+        if (self.amodal || self.emodal || self.kmodal || self.smodal) && self.page != 1 { self.page = 1; self.menu = false; }
         div().id("root").size_full().relative().bg(rgb(BG)).text_color(rgb(TEXT)).flex().flex_col()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|t, ev: &KeyDownEvent, _, cx| t.on_key(ev, cx)))
@@ -777,10 +778,6 @@ impl Render for Studio {
             .child(div().px_5().py_2().border_t_1().border_color(rgb(LINE)).text_size(sp(12.)).text_color(rgb(MUTED)).child(self.status.clone()))
             .when(self.menu, |d| d.child(self.menu_panel(cx)))
             .when(self.modal, |d| d.child(self.modal_panel(cx)))
-            .when(self.smodal, |d| d.child(self.scripts_panel(cx)))
-            .when(self.amodal, |d| d.child(self.editor_panel(cx)))
-            .when(self.emodal, |d| d.child(self.effects_panel(cx)))
-            .when(self.kmodal, |d| d.child(self.keys_panel(cx)))
             .when(self.pmodal, |d| d.child(self.profiles_panel(cx)))
             .when(self.cmodal, |d| d.child(self.color_panel(cx)))
     }

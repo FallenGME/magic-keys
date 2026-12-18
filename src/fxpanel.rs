@@ -91,7 +91,7 @@ impl Studio {
             .child(div().flex().justify_end().gap_2()
                 .child(self.btn("eoff", "Effekt beenden", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); t.save_active(); cx.notify(); })))
                 .child(self.btn("edone", "Schließen", true).on_click(cx.listener(|t, _, _, cx| { t.emodal = false; cx.notify(); }))));
-        div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)
+        self.host(panel)
     }
 }
 

@@ -161,12 +161,30 @@ mod tests {
     fn beispiele_laufen() {
         for (n, src) in [("klick", include_str!("../scripts/01_klick_welle.lua")), ("reaktiv", include_str!("../scripts/02_reaktiv.lua")),
                          ("regenbogen", include_str!("../scripts/03_regenbogen_welle.lua")), ("atmen", include_str!("../scripts/04_atmen.lua")),
-                         ("deutschland", include_str!("../scripts/05_deutschland.lua"))] {
+                         ("deutschland", include_str!("../scripts/05_deutschland.lua")),
+                         ("clix", include_str!("../scripts/06_clix_mini.lua")), ("aurora", include_str!("../scripts/07_aurora_borealis.lua")),
+                         ("ambient", include_str!("../scripts/08_ambient_dream.lua")), ("butterfly", include_str!("../scripts/09_butterfly_nebula.lua"))] {
             let s = load(src).unwrap_or_else(|e| panic!("{n}: {e}"));
             s.call("on_start", ()).unwrap();
             s.call("on_key_down", "a").unwrap();
             for _ in 0..20 { s.call("on_tick", 0.03).unwrap_or_else(|e| panic!("{n}: {e}")); }
             assert!(!s.io.borrow().frame.is_empty() || n == "klick", "{n}: kein Frame");
+        }
+    }
+
+    #[test]
+    fn chroma_effekte_auf_echtem_layout() {
+        let l = crate::layout::build(crate::kb::Proto::Razer);
+        let ks: Vec<(String, f32, f32)> = l.keys.iter().map(|k| (k.id.to_string(), k.x + k.w / 2.0, k.y + k.h / 2.0)).collect();
+        for (i, src) in [include_str!("../scripts/06_clix_mini.lua"), include_str!("../scripts/07_aurora_borealis.lua"),
+                         include_str!("../scripts/08_ambient_dream.lua"), include_str!("../scripts/09_butterfly_nebula.lua")].iter().enumerate() {
+            let p = std::env::temp_dir().join(format!("rgbstudio_chroma_{i}.lua"));
+            std::fs::write(&p, src).unwrap();
+            let s = Script::load(&p, &ks, (l.w, l.h), HashMap::new()).unwrap();
+            s.call("on_key_down", "g").unwrap();
+            for _ in 0..90 { s.call("on_tick", 0.03).unwrap_or_else(|e| panic!("{i}: {e}")); }
+            let lit = s.io.borrow().frame.values().filter(|c| c.iter().any(|&v| v > 8)).count();
+            assert!(lit > 5, "Effekt {i}: nur {lit} Tasten leuchten");
         }
     }
 

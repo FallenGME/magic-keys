@@ -36,12 +36,16 @@ fn data_path(name: &str) -> String {
     dir.join(name).to_string_lossy().into_owned()
 }
 
-const EXAMPLES: [(&str, &str); 5] = [
+const EXAMPLES: [(&str, &str); 9] = [
     ("01_klick_welle.lua", include_str!("../scripts/01_klick_welle.lua")),
     ("02_reaktiv.lua", include_str!("../scripts/02_reaktiv.lua")),
     ("03_regenbogen_welle.lua", include_str!("../scripts/03_regenbogen_welle.lua")),
     ("04_atmen.lua", include_str!("../scripts/04_atmen.lua")),
     ("05_deutschland.lua", include_str!("../scripts/05_deutschland.lua")),
+    ("06_clix_mini.lua", include_str!("../scripts/06_clix_mini.lua")),
+    ("07_aurora_borealis.lua", include_str!("../scripts/07_aurora_borealis.lua")),
+    ("08_ambient_dream.lua", include_str!("../scripts/08_ambient_dream.lua")),
+    ("09_butterfly_nebula.lua", include_str!("../scripts/09_butterfly_nebula.lua")),
 ];
 
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }

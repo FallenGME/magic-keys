@@ -47,7 +47,10 @@ const EXAMPLES: [(&str, &str); 5] = [
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
 
 /// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
-const LEGACY: [(&str, &str); 1] = [("05_deutschland.lua", "8790a74a0a9e10c37be11404436e58bc91ca0d3bd63f5d5d942a61fad831f8ed")];
+const LEGACY: [(&str, &str); 2] = [
+    ("05_deutschland.lua", "8790a74a0a9e10c37be11404436e58bc91ca0d3bd63f5d5d942a61fad831f8ed"),
+    ("05_deutschland.lua", "bc62f08d71ac28bea745d228702c35c78c50a0eb8a1193d6e59b7c06cd15ef1e"),
+];
 
 /// Fehlende Beispiel-Skripte anlegen. Vorhandene werden nie ueberschrieben - ausser sie sind noch exakt die alte
 /// ausgelieferte Fassung (dann gibt es die verbesserte Version); eigene Aenderungen bleiben also immer erhalten.

@@ -1,7 +1,7 @@
 -- Deutschland-Flagge: Schwarz-Rot-Gold, ruhig stehend.
 -- Klick-Animation: Die gedrückte Taste leuchtet weiß, die Tasten direkt drumherum glimmen kurz mit und verblassen.
 -- Maus: Mausrad = rot, Logo = gold; beim Tippen blitzen beide kurz auf.
-local SCHWARZ, ROT, GOLD = { 22, 22, 26 }, { 255, 0, 0 }, { 255, 170, 0 }
+local SCHWARZ, ROT, GOLD = { 1, 1, 1 }, { 255, 0, 0 }, { 255, 170, 0 }  -- Schwarz = praktisch aus (1,1,1)
 local RADIUS, DAUER = 1.9, 0.45     -- wie weit das Glimmen reicht (Tasten) / wie lange es dauert (s)
 local glows, flash = {}, 0
 

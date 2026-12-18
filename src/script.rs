@@ -152,7 +152,7 @@ mod tests {
 
     fn keys() -> Vec<(String, f32, f32)> { ["a", "s", "d", "enter"].iter().enumerate().map(|(i, k)| (k.to_string(), i as f32 * 1.0, 0.5)).collect() }
     fn load(src: &str) -> Result<Script, String> {
-        let p = std::env::temp_dir().join(format!("rgbstudio_test_{}.lua", src.len()));
+        let p = std::env::temp_dir().join(format!("rgbstudio_test_{:?}.lua", std::thread::current().id())); // pro Test-Thread eindeutig
         std::fs::write(&p, src).unwrap();
         Script::load(&p, &keys(), (4.0, 1.0), HashMap::new())
     }

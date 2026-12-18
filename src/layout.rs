@@ -136,6 +136,18 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore]
+    fn dump_layouts() {
+        for (name, proto, k) in [("isy", Proto::Sino, Kind::IsoDe), ("razer_de", Proto::Razer, Kind::IsoDe), ("razer_us", Proto::Razer, Kind::AnsiUs)] {
+            set_kind(k);
+            let l = build(proto);
+            let v: Vec<String> = l.keys.iter().map(|k| format!("[{:?},{},{},{},{},{}]", k.id, k.x, k.y, k.w, k.h, k.join)).collect();
+            std::fs::write(std::env::temp_dir().join(format!("layout_{name}.json")), format!("[{}]", v.join(","))).unwrap();
+        }
+        set_kind(Kind::IsoDe);
+    }
+
+    #[test]
     fn logitech_tastencodes_eindeutig_und_vollstaendig() {
         for (k, id, _) in KINDS {
             set_kind(k);

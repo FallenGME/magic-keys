@@ -178,7 +178,10 @@ impl Studio {
                         .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED))
                         .child(div().size(sp(14.)).rounded_sm().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
                         .child(format!("Klicken oder ziehen färbt · Rechtsklick löscht{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() }))))
-                    .child(div().flex().justify_center().child(self.chassis(self.keyboard(cx, 40., false), 40.))))
+                    .child(div().flex().justify_center().child(match self.kb.as_ref().and_then(|k| photo::for_device(&k.name, self.proto)) {
+                        Some(ph) => self.photo_keyboard(cx, &ph, 980.),
+                        None => self.chassis(self.keyboard(cx, 40., false), 40.),
+                    })))
                 .child(self.controls(cx, false))
         };
         div().flex_1().min_w_0().min_h_0().flex().flex_col().child(tabs)

@@ -8,6 +8,7 @@ mod keyedit;
 mod fxpanel;
 mod pickers;
 mod pages;
+mod photo;
 mod profiles;
 mod store;
 mod kb;

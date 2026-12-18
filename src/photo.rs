@@ -43,37 +43,55 @@ pub fn rect(model: Model, k: &layout::Key) -> Option<(f32, f32, f32, f32)> {
             let x = 40. + p * k.x + if k.x >= 15.25 { 4. } else { 0. } + if k.x >= 18.5 { 6. } else { 0. };
             Some((x, 46. + p * k.y, p * k.w - 6., p * k.h - 6.))
         }
-        Model::WhiteIsy => Some((44. + 84.9 * k.x, 58. + 84.9 * k.y, 84.9 * k.w - 6., 84.9 * k.h - 6.)),
+        Model::WhiteIsy => {
+            // AltGr und Fn sind auf der echten Tastatur 1,25 breit (das LED-Raster fuehrt sie als 1,0)
+            let (x, w) = match k.id { "ralt" => (10., 1.25), "fn" => (11.25, 1.25), _ => (k.x, k.w) };
+            Some((44. + 84.9 * x, 58. + 84.9 * k.y, 84.9 * w - 6., 84.9 * k.h - 6.))
+        }
     }
 }
 
 impl Studio {
-    /// Tastatur als Foto mit gefaerbten Tasten (anklickbar wie die gezeichnete Tastatur).
+    /// Tastatur als Foto: Gehaeuse, Drehknopf und Anzeigen kommen aus dem Foto, die Tasten werden als
+    /// deckende Kappen in ihrer LED-Farbe darueber gezeichnet (so verschwinden die Beschriftungen des Fotos).
     pub fn photo_keyboard(&self, cx: &mut Context<Self>, ph: &Photo, width: f32) -> Div {
         let s = width / ph.w;
+        let white = ph.model == Model::WhiteIsy;
+        let g = if white { 84.9 / 56.3 } else { 1.0 }; // Foto-Pixel pro Ornata-Pixel
+        let (pad, side, top, bot, rad) = (1.5 * g, 4.5 * g, 2.5 * g, 7. * g, 6. * g);
+        // unbeleuchtete Kappen: Farbe des jeweiligen Geraets
+        let (off_skirt, off_hi, off_lo) = if white { (0xc4c4ca, 0xf6f6f8, 0xe4e4e8) } else { (0x111113, 0x2c2c30, 0x1f1f22) };
+        let px_ = |v: f32| sp(v * s);
         let mut d = div().relative().w(sp(width)).h(sp(ph.h * s));
         d = d.child(img(ph.img.clone()).absolute().left(px(0.)).top(px(0.)).w(sp(width)).h(sp(ph.h * s)));
+        let mut glows = Vec::new();
+        let mut caps = Vec::new();
         for (i, k) in self.layout.keys.iter().enumerate() {
-            if k.label.is_empty() { continue; }
+            if k.label.is_empty() && k.join != 2 { continue; }
             let Some((x, y, w, h)) = rect(ph.model, k) else { continue };
+            let (x, mut y, w, mut h) = (x - pad, y - pad, w + 2. * pad, h + 2. * pad);
+            // unterer Teil einer L-Taste (ISO-Enter): nach oben verlaengern, damit er mit dem oberen Teil verschmilzt
+            let (face_top, face_bot) = if k.join == 2 { let ext = 6. + bot; y -= ext; h += ext; (0., bot) } else { (top, bot) };
             let id = k.id;
             let c = self.key_color(id);
             let on = c != [0, 0, 0];
-            let mut e = div().id(("pk", i)).absolute().left(sp(x * s)).top(sp(y * s)).w(sp(w * s)).h(sp(h * s)).rounded(sp(5. * s * 2.)).cursor_pointer();
-            if on {
-                let mut f: Hsla = fill(c).into(); f.a = if ph.model == Model::WhiteIsy { 0.62 } else { 0.58 };
-                let mut b: Hsla = fill(c).into(); b.a = 0.95;
-                e = e.bg(f).border_1().border_color(b);
+            if on && k.join != 2 {
+                let mut gl: Hsla = fill(c).into(); gl.a = 0.30;
+                glows.push(div().absolute().left(px_(x - 3. * g)).top(px_(y - 3. * g)).w(px_(w + 6. * g)).h(px_(h + 6. * g)).rounded(px_(rad + 3.)).bg(gl));
             }
-            if self.map.get(id).is_none() { e = e.border_1().border_color(rgb(0x6a4a30)); }
+            let (skirt, hi, lo) = if on { (mixc(c, [0, 0, 0], 0.55), mixc(c, [255, 255, 255], 0.86), fill(c)) } else { (rgb(off_skirt), rgb(off_hi), rgb(off_lo)) };
+            let mut e = div().id(("pk", i)).absolute().left(px_(x)).top(px_(y)).w(px_(w)).h(px_(h)).rounded(px_(rad)).bg(skirt).cursor_pointer()
+                .child(div().absolute().left(px_(side)).right(px_(side)).top(px_(face_top)).bottom(px_(face_bot)).rounded(px_(rad - 1.))
+                    .bg(linear_gradient(180., linear_color_stop(hi, 0.), linear_color_stop(lo, 1.))));
+            if self.map.get(id).is_none() && k.join != 2 { e = e.border_1().border_color(rgb(0x8a5a30)); }
             e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.paint(id, false); cx.notify(); }))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, true); cx.notify(); }))
                 .on_mouse_move(cx.listener(move |t, ev: &MouseMoveEvent, _, cx| {
                     match ev.pressed_button { Some(MouseButton::Left) => t.paint(id, false), Some(MouseButton::Right) => t.paint(id, true), _ => return }
                     cx.notify();
                 }));
-            d = d.child(e);
+            caps.push(e);
         }
-        d
+        d.children(glows).children(caps)
     }
 }

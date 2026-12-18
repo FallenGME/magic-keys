@@ -134,10 +134,13 @@ const RAZER_UK_DEF: &str = "`=1,1 -=1,12 ==1,13 y=2,7 [=2,12 ]=2,13 ;=3,11 '=3,1
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Tests, die die globale Layout-Art umstellen, duerfen nicht parallel laufen.
+    static KIND_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     #[ignore]
     fn dump_layouts() {
+        let _g = KIND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (name, proto, k) in [("isy", Proto::Sino, Kind::IsoDe), ("razer_de", Proto::Razer, Kind::IsoDe), ("razer_us", Proto::Razer, Kind::AnsiUs)] {
             set_kind(k);
             let l = build(proto);
@@ -149,6 +152,7 @@ mod tests {
 
     #[test]
     fn logitech_tastencodes_eindeutig_und_vollstaendig() {
+        let _g = KIND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (k, id, _) in KINDS {
             set_kind(k);
             let l = build(Proto::Logitech);
@@ -164,6 +168,7 @@ mod tests {
 
     #[test]
     fn alle_layouts_haben_zuordnung_und_passende_breite() {
+        let _g = KIND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         for (k, id, _) in KINDS {
             set_kind(k);
             let l = build(Proto::Razer);

@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 const BG: u32 = 0x0e1013;
 const PANEL: u32 = 0x15181d;
 const PANEL2: u32 = 0x1b1f26;
+const ACCENT_TXT: u32 = 0x7aa2ff;
 const LINE: u32 = 0x3a4150;
 const TEXT: u32 = 0xe8eaed;
 const MUTED: u32 = 0x8b93a1;
@@ -567,11 +568,14 @@ impl Studio {
     }
 
     fn nav_item(&self, id: &'static str, label: &str, hint: &str, on: bool) -> Stateful<Div> {
-        div().id(id).flex().flex_col().px_3().py_2().rounded_md().cursor_pointer().border_1()
+        let icon = match id { "effx" => "\u{2726}", "anim" => "\u{25b6}", "keysb" => "\u{2328}", "profb" => "\u{2630}", _ => "\u{2699}" };
+        div().id(id).flex().items_center().gap_3().px_3().py_2().rounded_md().cursor_pointer().border_1()
             .border_color(rgb(if on { ACCENT } else { PANEL }))
             .bg(rgb(if on { 0x14233f } else { PANEL })).hover(|s| s.bg(rgb(PANEL2)))
-            .child(div().text_size(sp(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(label.to_string()))
-            .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(hint.to_string()))
+            .child(div().w(sp(20.)).flex_none().text_size(sp(16.)).text_color(rgb(if on { ACCENT_TXT } else { MUTED })).child(icon))
+            .child(div().flex().flex_col()
+                .child(div().text_size(sp(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(label.to_string()))
+                .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(hint.to_string())))
     }
 
     fn nav(&self, cx: &mut Context<Self>) -> Div {
@@ -632,7 +636,13 @@ impl Studio {
     }
 
     fn controls(&self, cx: &mut Context<Self>) -> Div {
-        let mut sw = div().flex().flex_wrap().gap_1().w(sp(250.));
+        let card = |title: &str, sub: &str| -> Div {
+            div().flex().flex_col().gap_3().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
+                .child(div().flex().flex_col().gap_1()
+                    .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
+                    .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(sub.to_string())))
+        };
+        let mut sw = div().flex().flex_wrap().gap_1().w(sp(220.));
         for (i, p) in PALETTE.iter().enumerate() {
             let c = *p;
             sw = sw.child(div().id(("sw", i)).size(sp(26.)).rounded_md().bg(rgb(c)).border_1()
@@ -644,18 +654,18 @@ impl Studio {
             div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED))
                 .child(div().w(sp(14.)).child(name))
                 .child(self.btn(["rm", "gm", "bm"][idx], "−", false).on_click(cx.listener(move |t, _, _, cx| { t.cur[idx] = t.cur[idx].saturating_sub(16); cx.notify(); })))
-                .child(div().w(sp(110.)).h(sp(8.)).rounded_full().bg(rgb(LINE)).child(div().h_full().rounded_full().w(sp(110. * v as f32 / 255.)).bg(rgb(ACCENT))))
+                .child(div().w(sp(90.)).h(sp(8.)).rounded_full().bg(rgb(LINE)).child(div().h_full().rounded_full().w(sp(90. * v as f32 / 255.)).bg(rgb(ACCENT))))
                 .child(self.btn(["rp", "gp", "bp"][idx], "+", false).on_click(cx.listener(move |t, _, _, cx| { t.cur[idx] = t.cur[idx].saturating_add(16); cx.notify(); })))
                 .child(div().w(sp(28.)).child(format!("{v}")))
         };
-        div().flex().flex_wrap().items_start().w_full().gap_x_8().gap_y_4().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
-            .child(div().flex().items_center().gap_4()
+        div().flex().flex_wrap().items_stretch().w_full().gap_4()
+            .child(card("Farbe", "Farbe wählen, dann Tasten im Diagramm anklicken").child(div().flex().items_center().gap_4()
                 .child(div().id("curbox").size(sp(54.)).rounded_lg().bg(fill(self.cur)).border_1().border_color(rgb(LINE)).cursor_pointer().flex().items_end().justify_center().pb_1()
                     .text_size(sp(9.)).text_color(rgb(if lum(self.cur) > 120 { 0x111111 } else { 0xffffff })).child("Farbwähler")
                     .on_click(cx.listener(|t, _, _, cx| { t.hsv = pickers::rgb_to_hsv(t.cur); t.cmodal = true; cx.notify(); })))
                 .child(sw)
-                .child(div().flex().flex_col().gap_1().child(ch("R", 0, cx)).child(ch("G", 1, cx)).child(ch("B", 2, cx))))
-            .child(div().flex().flex_col().gap_1().text_size(sp(12.)).text_color(rgb(MUTED))
+                .child(div().flex().flex_col().gap_1().child(ch("R", 0, cx)).child(ch("G", 1, cx)).child(ch("B", 2, cx)))))
+            .child(card("Helligkeit", "Dimmt alle Tasten gleichmäßig").child(div().flex().flex_col().gap_2().text_size(sp(12.)).text_color(rgb(MUTED))
                 .child(div().flex().items_center().gap_2()
                     .child(div().w(sp(62.)).child("Helligkeit"))
                     .child(self.btn("brm", "−", false).on_click(cx.listener(|t, _, _, cx| { t.bright = t.bright.saturating_sub(10); t.push(); cx.notify(); })))
@@ -667,16 +677,16 @@ impl Studio {
                         .on_click(cx.listener(|t, _, _, cx| { t.bsel = if t.bsel == Some(0) { None } else { Some(0) }; cx.notify(); })))
                     .child(self.btn("bup", &match (self.bsel, &self.bkeys[1]) { (Some(1), _) => "Taste anklicken …".to_string(), (_, Some(k)) => format!("Heller: {}", self.key_label(k)), _ => "Heller: Taste wählen".into() }, self.bsel == Some(1))
                         .on_click(cx.listener(|t, _, _, cx| { t.bsel = if t.bsel == Some(1) { None } else { Some(1) }; cx.notify(); }))))
-                .child(div().w(sp(250.)).text_size(sp(11.)).text_color(rgb(MUTED)).child("Helligkeit per Taste: Button klicken, dann die Taste im Diagramm anklicken. Skaliert nur die gesendeten Farben.")))
-            .child(div().flex().flex_col().gap_2().items_start()
-                .child(div().flex().gap_2()
+                .child(div().w(sp(250.)).text_size(sp(11.)).text_color(rgb(MUTED)).child("Helligkeit per Taste: Button klicken, dann die Taste im Diagramm anklicken. Skaliert nur die gesendeten Farben."))))
+            .child(card("Schnellaktionen", "Wirken auf alle Tasten").w(sp(200.)).child(div().flex().flex_col().gap_2().items_start()
+                .child(div().flex().flex_wrap().gap_2()
                     .child(self.btn("fillall", "Alle färben", false).on_click(cx.listener(|t, _, _, cx| { t.rainbow = None; let c = t.cur; for v in t.colors.iter_mut() { *v = c; } t.mcolors = [c; 2]; t.push(); cx.notify(); })))
                     .child(self.btn("clear", "Alle aus", false).on_click(cx.listener(|t, _, _, cx| { t.rainbow = None; t.colors = vec![[0; 3]; NLED]; t.mcolors = [[0; 3]; 2]; t.push(); cx.notify(); })))
                     .child(self.btn("rb", if self.rainbow.is_some() { "Regenbogen aus" } else { "Regenbogen" }, self.rainbow.is_some())
                         .on_click(cx.listener(|t, _, _, cx| { t.rainbow = if t.rainbow.is_some() { None } else { Some(0.) }; t.push(); cx.notify(); }))))
-                .child(div().flex().gap_2()
+                .child(div().flex().flex_wrap().gap_2()
                     .child(self.btn("save", "Profil speichern", false).on_click(cx.listener(|t, _, _, cx| { t.save_active(); t.status = format!("Profil „{}“ gespeichert", t.set.active); cx.notify(); })))
-                    .child(self.btn("check", "LED-Positionen prüfen", true).on_click(cx.listener(|t, _, _, cx| { t.modal = true; t.sel = None; cx.notify(); })))))
+                    .child(self.btn("check", "LED-Positionen prüfen", true).on_click(cx.listener(|t, _, _, cx| { t.modal = true; t.sel = None; cx.notify(); }))))))
     }
 
     fn mouse_card(&self, cx: &mut Context<Self>) -> Div {
@@ -793,7 +803,7 @@ impl Render for Studio {
                                             .text_color(rgb(if on { TEXT } else { MUTED })).child(*name).on_click(cx.listener(move |t, _, _, cx| { t.set_layout(k); cx.notify(); })));
                                     }
                                     row }))
-                            .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(format!("Linksklick/Ziehen = färben · Rechtsklick = aus{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() }))))
+                            .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED)).child(div().size(sp(14.)).rounded_sm().bg(fill(self.cur)).border_1().border_color(rgb(LINE))).child(format!("Klicken oder ziehen färbt · Rechtsklick löscht{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() }))))
                         .child(self.keyboard(cx, u, false)))
                     .child(self.mouse_card(cx)))
                 .child(self.controls(cx))))

@@ -46,8 +46,23 @@ const EXAMPLES: [(&str, &str); 5] = [
 
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
 
-/// Fehlende Beispiel-Skripte anlegen (vorhandene - auch geaenderte - werden nie ueberschrieben)
-fn ensure_examples() { let d = scripts_dir(); for (n, src) in EXAMPLES { let p = d.join(n); if !p.exists() { let _ = std::fs::write(p, src); } } }
+/// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
+const LEGACY: [(&str, &str); 1] = [("05_deutschland.lua", "8790a74a0a9e10c37be11404436e58bc91ca0d3bd63f5d5d942a61fad831f8ed")];
+
+/// Fehlende Beispiel-Skripte anlegen. Vorhandene werden nie ueberschrieben - ausser sie sind noch exakt die alte
+/// ausgelieferte Fassung (dann gibt es die verbesserte Version); eigene Aenderungen bleiben also immer erhalten.
+fn ensure_examples() {
+    use sha2::{Digest, Sha256};
+    let d = scripts_dir();
+    for (n, src) in EXAMPLES {
+        let p = d.join(n);
+        let outdated = std::fs::read(&p).ok().is_some_and(|b| {
+            let h: String = Sha256::digest(&b).iter().map(|x| format!("{x:02x}")).collect();
+            LEGACY.iter().any(|(ln, lh)| *ln == n && *lh == h)
+        });
+        if !p.exists() || outdated { let _ = std::fs::write(p, src); }
+    }
+}
 
 fn spawn_hidden(prog: &str, args: &[&str]) { let _ = std::process::Command::new(prog).args(args).creation_flags(0x0800_0000).spawn(); }
 

@@ -54,9 +54,16 @@ pub fn rect(model: Model, k: &layout::Key) -> Option<(f32, f32, f32, f32)> {
 }
 
 impl Studio {
+    /// Foto/Modell des verbundenen Tastatur-Geraets (Debug-Argument "isy": ISY-Ansicht ohne Geraet).
+    pub fn device_photo(&self) -> Option<Photo> {
+        self.kb.as_ref().and_then(|k| for_device(&k.name, self.proto))
+            .or_else(|| DEBUG_ISY.load(std::sync::atomic::Ordering::Relaxed).then(|| for_device("ISY", Proto::Sino)).flatten())
+    }
+
     /// Tastatur als Foto: Gehaeuse, Drehknopf und Anzeigen kommen aus dem Foto, die Tasten werden als
     /// deckende Kappen in ihrer LED-Farbe darueber gezeichnet (so verschwinden die Beschriftungen des Fotos).
-    pub fn photo_keyboard(&self, cx: &mut Context<Self>, ph: &Photo, width: f32) -> Div {
+    /// keymode = Ansicht fuer „Tasten & Makros“: neutrale Kappen, umbelegte Tasten bernsteinfarben, Klick waehlt die Taste.
+    pub fn photo_keyboard(&self, cx: &mut Context<Self>, ph: &Photo, width: f32, keymode: bool) -> Div {
         let s = width / ph.w;
         let white = ph.model == Model::WhiteIsy;
         let g = if white { 115.2 / 56.3 } else { 1.0 }; // Foto-Pixel pro Ornata-Pixel
@@ -78,7 +85,8 @@ impl Studio {
             // Kappe (Rand) reicht bis an den oberen Teil heran, die Oberflaeche ueberlappt dessen unteren Rand -> eine Taste
             let (face_top, face_bot) = if k.join == 2 { let ext = if white { 8. } else { 6. } - 2. * pad; y -= ext; h += ext; (-(bot + 1.), bot) } else { (top, bot) };
             let id = k.id;
-            let c = self.key_color(id);
+            let remapped = self.remaps.iter().any(|(x, _)| x == id);
+            let c = if keymode { if remapped { [0xe8, 0xa2, 0x3c] } else { [0, 0, 0] } } else { self.key_color(id) };
             let on = c != [0, 0, 0];
             let (skirt, mut hi, mut lo) = if on { (mixc(c, [0, 0, 0], 0.55), mixc(c, [255, 255, 255], 0.86), fill(c)) } else { (rgb(off_skirt), rgb(off_hi), rgb(off_lo)) };
             // L-Taste: Verlauf ueber beide Teile, damit an der Naht kein Sprung entsteht
@@ -90,6 +98,14 @@ impl Studio {
                     .when(k.join == 1, |d| d.rounded_br_none()).when(k.join == 2, |d| d.rounded_t_none())
                     .bg(linear_gradient(180., linear_color_stop(hi, 0.), linear_color_stop(lo, 1.)))
                     .when(k.join != 2, |f| f.child(self.legend(k, on, c, white))));
+            if keymode {
+                let sel = self.ksel.as_deref() == Some(id);
+                let pend = self.kpend.iter().any(|x| x == id);
+                if (sel || pend) && k.join != 2 { e = e.border_2().border_color(rgb(if sel { ACCENT } else { OK })); }
+                if crate::keys::vk_of(id).is_none() { e = e.opacity(0.45); }
+                caps.push(e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.kclick(id); cx.notify(); })));
+                continue;
+            }
             if self.map.get(id).is_none() && k.join != 2 { e = e.border_1().border_color(rgb(0x8a5a30)); }
             e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.press(id); cx.notify(); }))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, true); cx.notify(); }))

@@ -30,7 +30,7 @@ impl Studio {
         self.save_active();
     }
 
-    fn kclick(&mut self, id: &str) {
+    pub(crate) fn kclick(&mut self, id: &str) {
         match self.kmode {
             KMode::None => { self.ksel = Some(id.to_string()); }
             KMode::RemapTarget => {
@@ -74,7 +74,8 @@ impl Studio {
         let sel_label = sel.as_deref().map(|id| self.layout.keys.iter().find(|k| k.id == id).map_or(id.to_string(), |k| k.label.to_string())).unwrap_or_else(|| "–".into());
         let cur_action = sel.as_deref().and_then(|id| self.remaps.iter().find(|(x, _)| x == id)).map(|(_, a)| action_text(a)).unwrap_or_else(|| "normal".into());
         let pend = self.kpend.join(" + ");
-        let mut right = div().flex().flex_col().gap_2().w(sp(560.));
+        let model = self.device_photo();
+        let mut right = div().flex().flex_col().gap_2().when(model.is_none(), |d| d.w(sp(560.))).when(model.is_some(), |d| d.w_full());
         // --- gewaehlte Taste
         right = right.child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(format!("Taste {sel_label}: {cur_action}")));
         let s1 = sel.clone(); let s2 = sel.clone();
@@ -159,9 +160,15 @@ impl Studio {
                         .on_click(cx.listener(|t, _, _, cx| { t.paused = !t.paused; input::set_paused(t.paused); cx.notify(); })))
                     .child(self.btn("kcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.kmodal = false; t.kmode = KMode::None; t.fid = None; cx.notify(); })))))
             .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Taste im Diagramm wählen, dann Aktion festlegen. Umbelegungen und Makros gelten global, solange Magic Keys läuft, und werden im aktiven Profil gespeichert. Spiele mit Anti-Cheat können eingespeiste Tasten blockieren – das wird nicht umgangen."))
-            .child(div().flex().gap_5().items_start()
-                .child(div().p_2().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.key_diagram(cx)))
-                .child(right))
+            .child(match &model {
+                // Geraetemodell oben ueber die volle Breite, Bedienung darunter
+                Some(ph) => div().flex().flex_col().gap_4()
+                    .child(div().flex().justify_center().p_3().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.photo_keyboard(cx, ph, (300. * ph.w / ph.h).min(900.), true)))
+                    .child(right),
+                None => div().flex().gap_5().items_start()
+                    .child(div().p_2().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.key_diagram(cx)))
+                    .child(right),
+            })
             .child(div().flex().justify_end().child(self.btn("kdone", "Schließen", true).on_click(cx.listener(|t, _, _, cx| { t.kmodal = false; t.kmode = KMode::None; t.fid = None; cx.notify(); }))));
         self.host(panel)
     }

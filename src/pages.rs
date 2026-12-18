@@ -22,7 +22,7 @@ fn hexrgb(h: &str) -> Option<u32> { u32::from_str_radix(h.trim_start_matches('#'
 
 impl Studio {
     /// Die vier Funktionsseiten (frueher Dialoge) laufen jetzt als Tab im Inhaltsbereich.
-    pub fn host(&self, panel: Div) -> Div { panel.w_full().max_h_full() }
+    pub fn host(&self, panel: Div) -> Div { panel.w_full() } // Seite scrollt (pagebody), das Panel waechst mit
 
     /// 0 Beleuchtung, 1 Geraeteeinstellungen, 2 Effekte, 3 Animation, 4 Tasten & Makros, 5 Skripte
     pub fn active_sect(&self) -> u8 {
@@ -178,8 +178,8 @@ impl Studio {
                         .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED))
                         .child(div().size(sp(14.)).rounded_sm().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
                         .child(format!("Klicken oder ziehen färbt · Rechtsklick löscht{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED – anklicken zum Zuweisen") } else { String::new() }))))
-                    .child(div().flex().justify_center().child(match self.kb.as_ref().and_then(|k| photo::for_device(&k.name, self.proto)).or_else(|| DEBUG_ISY.load(std::sync::atomic::Ordering::Relaxed).then(|| photo::for_device("ISY", Proto::Sino)).flatten()) {
-                        Some(ph) => self.photo_keyboard(cx, &ph, 980.),
+                    .child(div().flex().justify_center().child(match self.device_photo() {
+                        Some(ph) => self.photo_keyboard(cx, &ph, 980., false),
                         None => self.chassis(self.keyboard(cx, 40., false), 40.),
                     })))
                 .child(self.controls(cx, false))

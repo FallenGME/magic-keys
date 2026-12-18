@@ -5,3 +5,4 @@ profil_*.json
 *.old
 *.old*.exe
 *.new
+graphify-out/

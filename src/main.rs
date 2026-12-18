@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 const BG: u32 = 0x0e1013;
 const PANEL: u32 = 0x15181d;
 const PANEL2: u32 = 0x1b1f26;
-const LINE: u32 = 0x2a2f38;
+const LINE: u32 = 0x3a4150;
 const TEXT: u32 = 0xe8eaed;
 const MUTED: u32 = 0x8b93a1;
 const ACCENT: u32 = 0x2f6bff;
@@ -491,8 +491,8 @@ impl Studio {
     // ---------- UI-Bausteine ----------
     fn btn(&self, id: impl Into<ElementId>, label: &str, primary: bool) -> Stateful<Div> {
         div().id(id).px_3().py_1().rounded_md().border_1().border_color(rgb(if primary { ACCENT } else { LINE }))
-            .bg(rgb(if primary { ACCENT } else { PANEL2 })).text_size(px(13.)).text_color(rgb(TEXT)).cursor_pointer()
-            .hover(|s| s.bg(rgb(if primary { 0x4a80ff } else { 0x252a33 }))).child(label.to_string())
+            .bg(rgb(if primary { ACCENT } else { PANEL2 })).text_size(px(13.)).text_color(rgb(if primary { 0xffffff } else { TEXT })).cursor_pointer()
+            .hover(|s| s.bg(rgb(if primary { 0x2459d6 } else { 0x252a33 }))).child(label.to_string())
     }
 
     fn key_label(&self, id: &str) -> String { self.layout.keys.iter().find(|k| k.id == id).map_or(id.to_string(), |k| k.label.to_string()) }
@@ -541,22 +541,42 @@ impl Studio {
         let ok = self.kb.is_some() || self.mouse.is_some();
         let names: Vec<String> = [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten().map(|k| k.name.clone()).collect();
         let label = if names.is_empty() { "Kein Gerät".to_string() } else { names.join(" + ") };
-        div().flex().items_center().justify_between().px_5().py_3().border_b_1().border_color(rgb(LINE))
-            .child(div().flex().items_center().gap_3()
+        let wc = |id: &'static str, glyph: &'static str, area: WindowControlArea, hot: u32| {
+            div().id(id).w(px(46.)).h_full().flex().items_center().justify_center().text_size(px(13.)).text_color(rgb(MUTED))
+                .hover(move |s| s.bg(rgb(hot)).text_color(rgb(0xffffff))).window_control_area(area).child(glyph)
+        };
+        div().flex().items_center().h(px(52.)).pl_5().border_b_1().border_color(rgb(LINE))
+            .child(div().flex().items_center().gap_3().h_full().flex_1().window_control_area(WindowControlArea::Drag)
                 .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child("Magic Keys"))
                 .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Per-Key-LEDs")))
-            .child(div().flex().items_center().gap_3()
+            .child(div().flex().items_center().gap_3().pr_3()
                 .child(div().flex().items_center().gap_1()
                     .child(div().size(px(8.)).rounded_full().bg(rgb(if ok { OK } else { WARN })))
                     .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(if ok { "USB verbunden" } else { "USB getrennt" })))
-                .child(self.btn("effx", "Effekte", self.emodal).on_click(cx.listener(|t, _, _, cx| { t.emodal = true; t.menu = false; cx.notify(); })))
-                .child(self.btn("keysb", "Tasten & Makros", self.kmodal).on_click(cx.listener(|t, _, _, cx| { t.kmodal = true; t.menu = false; cx.notify(); })))
-                .child(self.btn("profb", "Profile", self.pmodal).on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; t.menu = false; cx.notify(); })))
-                .child(self.btn("anim", "Animation", false).on_click(cx.listener(|t, _, _, cx| { t.editor_open(); t.menu = false; cx.notify(); })))
-                .child(self.btn("scripts", if self.script.is_some() { "● Skripte" } else { "Skripte" }, self.script.is_some())
-                    .on_click(cx.listener(|t, _, _, cx| { t.refresh_scripts(); t.smodal = true; t.menu = false; cx.notify(); })))
                 .child(self.btn("menu", &format!("{label}  ▾"), false).on_click(cx.listener(|t, _, _, cx| { t.menu = !t.menu; cx.notify(); })))
                 .child(self.btn("scan", "Scannen", true).on_click(cx.listener(|t, _, _, cx| { t.connect(); t.menu = false; cx.notify(); }))))
+            .child(div().flex().h_full()
+                .child(wc("wmin", "\u{2212}", WindowControlArea::Min, 0x2a2f38))
+                .child(wc("wmax", "\u{25a1}", WindowControlArea::Max, 0x2a2f38))
+                .child(wc("wcls", "\u{2715}", WindowControlArea::Close, 0xc42b1c)))
+    }
+
+    fn nav_item(&self, id: &'static str, label: &str, hint: &str, on: bool) -> Stateful<Div> {
+        div().id(id).flex().flex_col().px_3().py_2().rounded_md().cursor_pointer().border_1()
+            .border_color(rgb(if on { ACCENT } else { PANEL }))
+            .bg(rgb(if on { 0x14233f } else { PANEL })).hover(|s| s.bg(rgb(PANEL2)))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(label.to_string()))
+            .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(hint.to_string()))
+    }
+
+    fn nav(&self, cx: &mut Context<Self>) -> Div {
+        div().flex().flex_col().gap_1().w(px(176.)).p_3().bg(rgb(PANEL)).border_r_1().border_color(rgb(LINE))
+            .child(self.nav_item("effx", "Effekte", "Fertige Lichteffekte", self.emodal).on_click(cx.listener(|t, _, _, cx| { t.emodal = true; t.menu = false; cx.notify(); })))
+            .child(self.nav_item("anim", "Animation", "Eigene Effekte bauen", self.amodal).on_click(cx.listener(|t, _, _, cx| { t.editor_open(); t.menu = false; cx.notify(); })))
+            .child(self.nav_item("keysb", "Tasten & Makros", "Belegung ändern", self.kmodal).on_click(cx.listener(|t, _, _, cx| { t.kmodal = true; t.menu = false; cx.notify(); })))
+            .child(self.nav_item("profb", "Profile", "Speichern & pro App", self.pmodal).on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; t.menu = false; cx.notify(); })))
+            .child(self.nav_item("scripts", if self.script.is_some() { "● Skripte" } else { "Skripte" }, "Lua-Programme", self.smodal || self.script.is_some())
+                .on_click(cx.listener(|t, _, _, cx| { t.refresh_scripts(); t.smodal = true; t.menu = false; cx.notify(); })))
     }
 
     fn update_banner(&self, cx: &mut Context<Self>) -> Div {
@@ -743,7 +763,9 @@ impl Studio {
 }
 
 impl Render for Studio {
-    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let vw: f32 = w.viewport_size().width.into();
+        let u = ((vw - 176. - 40. - 16. - 230. - 34.) / self.layout.w).clamp(22., 56.);
         let unmapped = self.layout.keys.iter().filter(|k| !k.label.is_empty() && !self.map.contains_key(k.id)).count();
         div().id("root").size_full().relative().bg(rgb(BG)).text_color(rgb(TEXT)).flex().flex_col()
             .track_focus(&self.focus)
@@ -751,7 +773,7 @@ impl Render for Studio {
             .on_modifiers_changed(cx.listener(|t, ev: &ModifiersChangedEvent, _, cx| t.on_mods(ev, cx)))
             .child(self.header(cx))
             .child(self.update_banner(cx))
-            .child(div().flex_1().flex().flex_col().gap_4().p_5()
+            .child(div().flex_1().flex().child(self.nav(cx)).child(div().flex_1().flex().flex_col().gap_4().p_5()
                 .child(div().flex().gap_4().items_start()
                     .child(div().flex().flex_col().gap_3().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
                         .child(div().flex().justify_between().items_center()
@@ -765,9 +787,9 @@ impl Render for Studio {
                                     }
                                     row }))
                             .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("Linksklick/Ziehen = färben · Rechtsklick = aus{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() }))))
-                        .child(self.keyboard(cx, U, false)))
+                        .child(self.keyboard(cx, u, false)))
                     .child(self.mouse_card(cx)))
-                .child(self.controls(cx)))
+                .child(self.controls(cx))))
             .child(div().px_5().py_2().border_t_1().border_color(rgb(LINE)).text_size(px(12.)).text_color(rgb(MUTED)).child(self.status.clone()))
             .when(self.menu, |d| d.child(self.menu_panel(cx)))
             .when(self.modal, |d| d.child(self.modal_panel(cx)))
@@ -785,7 +807,7 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1360.), px(780.)), cx);
         cx.open_window(
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("Magic Keys".into()), ..Default::default() }), ..Default::default() },
+                titlebar: Some(TitlebarOptions { title: Some("Magic Keys".into()), appears_transparent: true, ..Default::default() }), window_min_size: Some(size(px(960.), px(620.))), ..Default::default() },
             |window, cx| { let v = cx.new(|cx| Studio::new(cx)); let f = v.read(cx).focus.clone(); window.focus(&f, cx); v },
         ).detach_and_log_err(cx);
         cx.activate(true);

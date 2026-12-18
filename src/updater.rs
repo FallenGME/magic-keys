@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 const OWNER: &str = "FallenGME";
-const REPO: &str = "rgb-studio";
+const REPO: &str = "magic-keys";
 const ASSET: &str = "rgb-studio.exe";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

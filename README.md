@@ -9,7 +9,7 @@ Kleine Per-Key-RGB-Steuerung für Windows, gebaut mit Rust und [GPUI](https://cr
 | ROCCAT Kone Pro Air (Kabel `1E7D:2C92`, Dongle `2C8E`) | Direktmodus, 2 LEDs | ungetestet |
 
 ## Installation
-`RGB-Studio-Setup-<version>.exe` von der [Release-Seite](https://github.com/FallenGME/rgb-studio/releases/latest) laden und ausführen.
+`Magic-Keys-Setup-<version>.exe` von der [Release-Seite](https://github.com/FallenGME/magic-keys/releases/latest) laden und ausführen.
 Installiert wird pro Benutzer (kein Admin nötig) nach `%LOCALAPPDATA%\Programs\RGB Studio`, inklusive Startmenü-Eintrag und
 Deinstallation über „Apps & Features“. Einstellungen (LED-Zuordnung, Profile) liegen in `%APPDATA%\RGB Studio`.
 Alternativ geht auch die portable `rgb-studio.exe`.

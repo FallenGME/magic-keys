@@ -1,7 +1,7 @@
 # Baut die Release-Exe und veroeffentlicht sie als GitHub-Release (Tag = v<Version aus Cargo.toml>).
 # Braucht $env:GITHUB_TOKEN mit Recht "repo".
 $ErrorActionPreference = "Stop"
-$repo = "FallenGME/rgb-studio"
+$repo = "FallenGME/magic-keys"
 $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 $tag = "v$ver"
 cargo build --release

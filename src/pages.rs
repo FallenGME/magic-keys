@@ -49,6 +49,15 @@ impl Studio {
         self.push();
     }
 
+    /// Gehaeuse um die Tastatur: dunkel (Razer/Logitech) oder hell (ISY) mit Drehregler.
+    pub fn chassis(&self, kb: Div, u: f32) -> Div {
+        let light = self.proto == Proto::Sino;
+        let (bg, line) = if light { (0xe4e4e8, 0xf6f6f8) } else { (0x0b0b0b, 0x2c2c2c) };
+        let mut row = div().flex().items_start().gap_3().p(sp(12.)).rounded(sp(14.)).bg(rgb(bg)).border_color(rgb(line)).child(kb);
+        if light { row = row.child(div().size(sp(u * 1.2)).rounded_full().bg(linear_gradient(135., linear_color_stop(rgb(0xf4f4f6), 0.), linear_color_stop(rgb(0x9a9aa2), 1.))).border_1().border_color(rgb(0x77777f))); }
+        row
+    }
+
     /// Verkleinerte, nicht klickbare Tastatur (Kachel auf Home).
     fn keyboard_preview(&self, u: f32) -> Div {
         let mut d = div().relative().w(sp(self.layout.w * u)).h(sp(self.layout.h * u));
@@ -169,7 +178,7 @@ impl Studio {
                         .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED))
                         .child(div().size(sp(14.)).rounded_sm().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
                         .child(format!("Klicken oder ziehen färbt · Rechtsklick löscht{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() }))))
-                    .child(div().flex().justify_center().child(self.keyboard(cx, 44., false))))
+                    .child(div().flex().justify_center().child(self.chassis(self.keyboard(cx, 40., false), 40.))))
                 .child(self.controls(cx, false))
         };
         div().flex_1().min_w_0().min_h_0().flex().flex_col().child(tabs)

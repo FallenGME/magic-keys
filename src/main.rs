@@ -89,6 +89,9 @@ fn ensure_examples() {
 fn spawn_hidden(prog: &str, args: &[&str]) { let _ = std::process::Command::new(prog).args(args).creation_flags(0x0800_0000).spawn(); }
 
 fn hex(c: u32) -> Rgb { [(c >> 16) as u8, (c >> 8) as u8, c as u8] }
+fn rgb_u(c: Rgb) -> u32 { ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32 }
+/// Mischung: t = Anteil von `a`, Rest `b`.
+fn mixc(a: Rgb, b: Rgb, t: f32) -> Rgba { let m = |i: usize| (a[i] as f32 * t + b[i] as f32 * (1.0 - t)) as u8; fill([m(0), m(1), m(2)]) }
 fn fill(c: Rgb) -> Rgba { rgb(((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32) }
 fn hsv(h: f32) -> Rgb {
     let f = |n: f32| { let k = (n + h * 6.0) % 6.0; ((1.0 - k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0) as u8 };
@@ -502,7 +505,7 @@ impl Studio {
 
     // ---------- UI-Bausteine ----------
     fn btn(&self, id: impl Into<ElementId>, label: &str, primary: bool) -> Stateful<Div> {
-        div().id(id).px_3().py_1().rounded_md().border_1().border_color(rgb(if primary { ACCENT } else { LINE }))
+        div().id(id).px_3().py_1().rounded_md().border_1().flex().items_center().gap_2().border_color(rgb(if primary { ACCENT } else { LINE }))
             .bg(rgb(if primary { ACCENT } else { PANEL2 })).text_size(sp(13.)).text_color(rgb(if primary { 0xffffff } else { TEXT })).cursor_pointer()
             .hover(|s| s.bg(rgb(if primary { 0x2459d6 } else { 0x252a33 }))).child(label.to_string())
     }
@@ -518,13 +521,16 @@ impl Studio {
             let c = self.key_color(id);
             let on = lum(c) > 0 || c != [0, 0, 0];
             let selected = modal && self.sel == Some(id);
-            let text = if on && lum(c) > 120 { 0x111111 } else { TEXT };
+            let light = self.proto == Proto::Sino; // ISY: helle Tastatur
+            let (face, edge, text, glow) = if modal { (if on { fill(c) } else { rgb(PANEL2) }, if slot.is_none() { 0x4a3a30 } else { LINE }, if on && lum(c) > 120 { rgb(0x111111) } else { rgb(TEXT) }, None) }
+                else if light { (if on { mixc(c, [245, 245, 248], 0.30) } else { rgb(0xf1f1f4) }, if on { rgb_u(c) } else { 0xd0d0d6 }, rgb(0x3a3a42), on.then_some(c)) }
+                else { (if on { mixc(c, [17, 17, 17], 0.20) } else { rgb(0x181818) }, if on { rgb_u(c) } else { 0x2e2e2e }, if on { mixc(c, [255, 255, 255], 0.55) } else { rgb(0xa8a8a8) }, on.then_some(c)) };
             let mut e = div().id(("key", i + if modal { 1000 } else { 0 })).absolute().left(sp(k.x * u)).top(sp(k.y * u - if k.join == 2 { 1. } else { 0. }))
                 .w(sp(k.w * u - 3. - if k.join == 2 { 1. } else { 0. })).h(sp(k.h * u - 3. + if k.join == 1 { 3. } else if k.join == 2 { 1. } else { 0. })).rounded(sp(5.)).border_1()
                 .when(k.join == 1, |d| d.border_b_0().rounded_br_none()).when(k.join == 2, |d| d.border_t_0().rounded_tl_none().rounded_tr_none())
-                .border_color(rgb(if selected { ACCENT } else if slot.is_none() { 0x4a3a30 } else { LINE }))
-                .bg(if on { fill(c) } else { rgb(PANEL2) }).flex().flex_col().items_center().justify_center()
-                .text_size(sp(if k.label.chars().count() > 4 { if modal { 8.5 } else { 10. } } else if modal { 11. } else { 12. })).text_color(rgb(if on { text } else { MUTED })).cursor_pointer()
+                .border_color(rgb(if selected { ACCENT } else if slot.is_none() && !modal { 0x6a4a30 } else { edge }))
+                .bg(face).flex().flex_col().items_center().justify_center()
+                .text_size(sp(if k.label.chars().count() > 4 { if modal { 8.5 } else { 10. } } else if modal { 11. } else { 12. })).text_color(if modal { if on { text } else { rgb(MUTED) } } else { text }).cursor_pointer()
                 .when(selected, |d| d.border_2())
                 .child(k.label);
             if modal {
@@ -537,6 +543,10 @@ impl Studio {
                         match ev.pressed_button { Some(MouseButton::Left) => t.paint(id, false), Some(MouseButton::Right) => t.paint(id, true), _ => return }
                         cx.notify();
                     }));
+            }
+            if let (Some(g), 0) = (glow, k.join) { // Leuchtschein hinter der Taste (ohne Schatten-Effekt, der am Rand Artefakte zeigt)
+                let mut h: Hsla = fill(g).into(); h.a = 0.32;
+                d = d.child(div().absolute().left(sp(k.x * u - 3.)).top(sp(k.y * u - 3.)).w(sp(k.w * u + 3.)).h(sp(k.h * u + 3.)).rounded(sp(8.)).bg(h));
             }
             d = d.child(e);
             if k.join == 1 { // unteren Rand des ueberstehenden Teils der L-Taste nachziehen
@@ -554,8 +564,8 @@ impl Studio {
         let names: Vec<String> = [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten().map(|k| k.name.clone()).collect();
         let label = if names.is_empty() { "Kein Gerät".to_string() } else { names.join(" + ") };
         let wc = |id: &'static str, glyph: &'static str, area: WindowControlArea, hot: u32| {
-            div().id(id).w(sp(46.)).h_full().flex().items_center().justify_center().text_size(sp(13.)).text_color(rgb(MUTED))
-                .hover(move |s| s.bg(rgb(hot)).text_color(rgb(0xffffff))).window_control_area(area).child(glyph)
+            div().id(id).w(sp(46.)).h_full().flex().items_center().justify_center()
+                .hover(move |s| s.bg(rgb(hot))).window_control_area(area).child(icon(glyph, 14., TEXT))
         };
         div().flex().items_center().h(sp(52.)).pl_5().border_b_1().border_color(rgb(LINE))
             .child(div().flex().items_center().gap_3().h_full().flex_1().window_control_area(WindowControlArea::Drag)
@@ -567,12 +577,12 @@ impl Studio {
                 .child(div().flex().items_center().gap_1()
                     .child(div().size(sp(8.)).rounded_full().bg(rgb(if ok { OK } else { WARN })))
                     .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(if ok { "USB verbunden" } else { "USB getrennt" })))
-                .child(self.btn("menu", &format!("{label}  ▾"), false).on_click(cx.listener(|t, _, _, cx| { t.menu = !t.menu; cx.notify(); })))
+                .child(self.btn("menu", &label, false).child(icon("icons/chevron.svg", 12., MUTED)).on_click(cx.listener(|t, _, _, cx| { t.menu = !t.menu; cx.notify(); })))
                 .child(self.btn("scan", "Scannen", true).on_click(cx.listener(|t, _, _, cx| { t.connect(); t.menu = false; cx.notify(); }))))
             .child(div().flex().h_full()
-                .child(wc("wmin", "\u{2212}", WindowControlArea::Min, 0x2a2f38))
-                .child(wc("wmax", "\u{25a1}", WindowControlArea::Max, 0x2a2f38))
-                .child(wc("wcls", "\u{2715}", WindowControlArea::Close, 0xc42b1c)))
+                .child(wc("wmin", "icons/minimize.svg", WindowControlArea::Min, 0x2e2e2e))
+                .child(wc("wmax", "icons/maximize.svg", WindowControlArea::Max, 0x2e2e2e))
+                .child(wc("wcls", "icons/close.svg", WindowControlArea::Close, 0xc42b1c)))
     }
 
     fn update_banner(&self, cx: &mut Context<Self>) -> Div {
@@ -783,8 +793,28 @@ impl Render for Studio {
     }
 }
 
+struct Assets;
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        let b: &'static [u8] = match path {
+            "icons/minimize.svg" => include_bytes!("../assets/icons/minimize.svg"),
+            "icons/maximize.svg" => include_bytes!("../assets/icons/maximize.svg"),
+            "icons/restore.svg" => include_bytes!("../assets/icons/restore.svg"),
+            "icons/close.svg" => include_bytes!("../assets/icons/close.svg"),
+            "icons/plus.svg" => include_bytes!("../assets/icons/plus.svg"),
+            "icons/chevron.svg" => include_bytes!("../assets/icons/chevron.svg"),
+            _ => return Ok(None),
+        };
+        Ok(Some(std::borrow::Cow::Borrowed(b)))
+    }
+    fn list(&self, _path: &str) -> Result<Vec<SharedString>> { Ok(vec![]) }
+}
+
+/// Symbol aus den eingebetteten SVGs (Farbe = text_color).
+pub(crate) fn icon(name: &'static str, size: f32, color: u32) -> Svg { svg().path(name).size(sp(size)).flex_none().text_color(rgb(color)) }
+
 fn main() {
-    gpui_platform::application().run(|cx: &mut App| {
+    gpui_platform::application().with_assets(Assets).run(|cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1360.), px(780.)), cx);
         cx.open_window(
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)),

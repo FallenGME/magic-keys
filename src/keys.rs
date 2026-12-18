@@ -18,10 +18,15 @@ fn table() -> Vec<(i32, String)> {
         (0x25, "left"), (0x26, "up"), (0x27, "right"), (0x28, "down"), (0x2D, "insert"), (0x2E, "delete"), (0x24, "home"), (0x23, "end"),
         (0x21, "pageup"), (0x22, "pagedown"), (0x2C, "printscreen"), (0x91, "scrolllock"), (0x13, "pause"), (0x90, "numlock"),
         (0x6A, "n*"), (0x6B, "n+"), (0x6D, "n-"), (0x6E, "n."), (0x6F, "n/"),
-        (0xBA, "ü"), (0xBB, "+"), (0xBC, ","), (0xBD, "-"), (0xBE, "."), (0xBF, "#"), (0xC0, "ö"), (0xDB, "ß"), (0xDC, "^"), (0xDD, "´"),
-        (0xDE, "ä"), (0xE2, "<"), (0xAD, "mmute"), (0xB0, "mnext"), (0xB1, "mprev"), (0xB3, "mplay")] {
+        (0xAD, "mmute"), (0xB0, "mnext"), (0xB1, "mprev"), (0xB3, "mplay")] {
         t.push((vk, id.to_string()));
     }
+    let oem: &[(i32, &str)] = match crate::layout::kind() {
+        crate::layout::Kind::IsoDe => &[(0xBA, "ü"), (0xBB, "+"), (0xBC, ","), (0xBD, "-"), (0xBE, "."), (0xBF, "#"), (0xC0, "ö"), (0xDB, "ß"), (0xDC, "^"), (0xDD, "´"), (0xDE, "ä"), (0xE2, "<")],
+        crate::layout::Kind::IsoUk => &[(0xBA, ";"), (0xBB, "="), (0xBC, ","), (0xBD, "-"), (0xBE, "."), (0xBF, "/"), (0xC0, "'"), (0xDB, "["), (0xDD, "]"), (0xDE, "#"), (0xDF, "`"), (0xE2, "\\")],
+        crate::layout::Kind::AnsiUs => &[(0xBA, ";"), (0xBB, "="), (0xBC, ","), (0xBD, "-"), (0xBE, "."), (0xBF, "/"), (0xC0, "`"), (0xDB, "["), (0xDC, "\\"), (0xDD, "]"), (0xDE, "'")],
+    };
+    for (vk, id) in oem { t.push((*vk, id.to_string())); }
     t
 }
 

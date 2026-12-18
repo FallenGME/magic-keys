@@ -2,7 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod anim;
 mod editor;
-mod hotkeys;
+mod appwatch;
+mod input;
+mod keyedit;
+mod fxpanel;
+mod pickers;
+mod profiles;
+mod store;
 mod kb;
 mod keys;
 mod layout;
@@ -123,6 +129,31 @@ struct Studio {
     amsg: (String, bool),
     last_tick: Instant,
     last_check: Instant,
+    // Profile / Themes / Programm-Regeln
+    set: store::Settings,
+    profs: Vec<store::Profile>,
+    remaps: Vec<(String, store::Action)>,
+    macros: Vec<store::Macro>,
+    fid: Option<&'static str>, // aktives Textfeld
+    ftext: String,
+    cmodal: bool,
+    hsv: (f32, f32, f32),
+    pmodal: bool,
+    pname: String,
+    aexe: String,
+    apps: Vec<String>,
+    fg_exe: String,
+    // Tasten & Makros
+    kmodal: bool,
+    ksel: Option<String>,
+    kmode: keyedit::KMode,
+    kpend: Vec<String>,
+    msel: Option<usize>,
+    mdelay: u32,
+    paused: bool,
+    // Effekte
+    emodal: bool,
+    eff: fxpanel::Eff,
 }
 
 impl Studio {
@@ -131,9 +162,15 @@ impl Studio {
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
-            scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now() };
+            scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now(),
+            set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], macros: vec![], fid: None, ftext: String::new(),
+            cmodal: false, hsv: (0., 1., 1.), pmodal: false, pname: String::new(), aexe: String::new(), apps: vec![], fg_exe: String::new(),
+            kmodal: false, ksel: None, kmode: keyedit::KMode::None, kpend: vec![], msel: None, mdelay: 100, paused: false,
+            emodal: false, eff: fxpanel::Eff::default() };
         s.load_bkeys();
-        hotkeys::start();
+        input::start();
+        appwatch::start();
+        layout::set_kind(layout::kind_from(&s.set.layout));
         s.set_proto(Proto::Sino);
         s.connect();
         updater::cleanup();
@@ -146,6 +183,11 @@ impl Studio {
         if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("anim=").map(String::from)) { // Debug: Editor mit Skript oeffnen
             if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.editor_open(); s.editor_load_pub(&p); }
         }
+        s.init_profiles();
+        if std::env::args().any(|a| a == "profiles") { s.pmodal = true; s.apps = appwatch::running(); }
+        if std::env::args().any(|a| a == "keysedit") { s.kmodal = true; }
+        if std::env::args().any(|a| a == "effects") { s.emodal = true; }
+        if std::env::args().any(|a| a == "picker") { s.cmodal = true; }
         updater::start(&s.upd);
         s.modal = std::env::args().any(|a| a == "--modal" || a == "modal"); // Debug: Dialog direkt oeffnen
         cx.spawn(async move |this, cx| loop { // Takt: Regenbogen, Auto-Scan-Timeout, Verbindungs-Check
@@ -156,7 +198,21 @@ impl Studio {
     }
 
     // ---------- Geraete ----------
-    fn file(&self, base: &str) -> String { data_path(&format!("{base}_{}.json", if self.proto == Proto::Razer { "razer" } else { "isy" })) }
+    fn file(&self, base: &str) -> String {
+        let suffix = if self.proto == Proto::Razer && layout::kind() != layout::Kind::IsoDe { format!("_{}", layout::kind_id(layout::kind())) } else { String::new() };
+        data_path(&format!("{base}_{}{suffix}.json", if self.proto == Proto::Razer { "razer" } else { "isy" }))
+    }
+
+    fn set_layout(&mut self, k: layout::Kind) {
+        let colors = self.colors.clone();
+        layout::set_kind(k);
+        self.set.layout = layout::kind_id(k).to_string();
+        self.save_settings();
+        self.set_proto(self.proto);
+        self.colors = colors;
+        self.rebuild_input();
+        self.push();
+    }
 
     fn set_proto(&mut self, p: Proto) {
         self.proto = p;
@@ -238,11 +294,12 @@ impl Studio {
             self.kb = None; self.status = "Tastatur-Verbindung verloren – oben neu suchen".into(); dirty = true;
         }
         if self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) { self.mouse = None; dirty = true; }
-        for e in hotkeys::drain() {
-            self.bright = if e == hotkeys::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10) };
+        for e in input::drain() {
+            self.bright = if e == input::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10) };
             self.status = format!("Helligkeit {} %", self.bright);
             self.push(); dirty = true;
         }
+        if let Some(exe) = appwatch::changed() { self.on_foreground(exe); dirty = true; }
         let u = self.upd.lock().unwrap().clone();
         if u != self.upd_seen {
             self.upd_seen = u.clone();
@@ -345,7 +402,7 @@ impl Studio {
         if let Some(v) = v { for i in 0..2 { if let Some(Some(id)) = v.get(i) { self.apply_bkey(i, Some(id.clone())); } } }
     }
     fn apply_bkey(&mut self, which: usize, id: Option<String>) {
-        hotkeys::bind(which, id.as_deref().and_then(keys::vk_of).unwrap_or(0));
+        input::bind(which, id.as_deref().and_then(keys::vk_of).unwrap_or(0));
         self.bkeys[which] = id;
     }
     fn bind_key(&mut self, id: &str) {
@@ -357,7 +414,7 @@ impl Studio {
         self.apply_bkey(which, Some(id.to_string()));
         let _ = std::fs::write(data_path("helligkeit_tasten.json"), serde_json::to_string(&self.bkeys).unwrap());
         let label = self.layout.keys.iter().find(|k| k.id == id).map_or(id, |k| k.label);
-        self.status = format!("{} per Taste „{label}“", if which == hotkeys::UP { "Heller" } else { "Dunkler" });
+        self.status = format!("{} per Taste „{label}“", if which == input::UP { "Heller" } else { "Dunkler" });
     }
 
     fn paint(&mut self, id: &'static str, clear: bool) {
@@ -394,6 +451,7 @@ impl Studio {
         if let Some(k) = self.layout.keys.iter().find(|k| k.id == id) { self.assign(k.id, s); self.auto_next(s); }
     }
     fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.field_key(ev) { cx.notify(); return; }
         if self.auto.is_none() { return; }
         let ks = &ev.keystroke;
         let mut id = ks.key.to_lowercase();
@@ -476,6 +534,9 @@ impl Studio {
                 .child(div().flex().items_center().gap_1()
                     .child(div().size(px(8.)).rounded_full().bg(rgb(if ok { OK } else { WARN })))
                     .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(if ok { "USB verbunden" } else { "USB getrennt" })))
+                .child(self.btn("effx", "Effekte", self.emodal).on_click(cx.listener(|t, _, _, cx| { t.emodal = true; t.menu = false; cx.notify(); })))
+                .child(self.btn("keysb", "Tasten & Makros", self.kmodal).on_click(cx.listener(|t, _, _, cx| { t.kmodal = true; t.menu = false; cx.notify(); })))
+                .child(self.btn("profb", "Profile", self.pmodal).on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; t.menu = false; cx.notify(); })))
                 .child(self.btn("anim", "Animation", false).on_click(cx.listener(|t, _, _, cx| { t.editor_open(); t.menu = false; cx.notify(); })))
                 .child(self.btn("scripts", if self.script.is_some() { "● Skripte" } else { "Skripte" }, self.script.is_some())
                     .on_click(cx.listener(|t, _, _, cx| { t.refresh_scripts(); t.smodal = true; t.menu = false; cx.notify(); })))
@@ -513,6 +574,15 @@ impl Studio {
         for o in &self.others {
             list = list.child(div().px_3().py_2().text_size(px(13.)).text_color(rgb(MUTED)).child(format!("{o}  (nicht unterstützt)")));
         }
+        list = list.child(div().h(px(1.)).my_1().bg(rgb(LINE)));
+        for k in [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten() {
+            list = list.child(div().px_3().pt_1().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("Fähigkeiten – {}", k.name)));
+            for (f, st, note) in k.proto.caps() {
+                let col = match st { "Unterstützt" => OK, "Nicht unterstützt" => WARN, _ => MUTED };
+                list = list.child(div().flex().items_center().gap_2().px_3().text_size(px(12.))
+                    .child(div().w(px(150.)).child(f)).child(div().w(px(120.)).text_color(rgb(col)).child(st)).child(div().flex_1().text_size(px(10.)).text_color(rgb(MUTED)).child(note)));
+            }
+        }
         list.child(div().h(px(1.)).my_1().bg(rgb(LINE)))
             .child(div().id("recheck").px_3().py_2().rounded_md().text_size(px(13.)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))
                 .child(format!("Nach Updates suchen (v{})", updater::VERSION))
@@ -540,7 +610,9 @@ impl Studio {
         };
         div().flex().items_start().justify_between().gap_6().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
             .child(div().flex().items_center().gap_4()
-                .child(div().size(px(54.)).rounded_lg().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
+                .child(div().id("curbox").size(px(54.)).rounded_lg().bg(fill(self.cur)).border_1().border_color(rgb(LINE)).cursor_pointer().flex().items_end().justify_center().pb_1()
+                    .text_size(px(9.)).text_color(rgb(if lum(self.cur) > 120 { 0x111111 } else { 0xffffff })).child("Farbwähler")
+                    .on_click(cx.listener(|t, _, _, cx| { t.hsv = pickers::rgb_to_hsv(t.cur); t.cmodal = true; cx.notify(); })))
                 .child(sw)
                 .child(div().flex().flex_col().gap_1().child(ch("R", 0, cx)).child(ch("G", 1, cx)).child(ch("B", 2, cx))))
             .child(div().flex().flex_col().gap_1().text_size(px(12.)).text_color(rgb(MUTED))
@@ -563,20 +635,7 @@ impl Studio {
                     .child(self.btn("rb", if self.rainbow.is_some() { "Regenbogen aus" } else { "Regenbogen" }, self.rainbow.is_some())
                         .on_click(cx.listener(|t, _, _, cx| { t.rainbow = if t.rainbow.is_some() { None } else { Some(0.) }; t.push(); cx.notify(); }))))
                 .child(div().flex().gap_2()
-                    .child(self.btn("save", "Profil speichern", false).on_click(cx.listener(|t, _, _, cx| {
-                        let v: Vec<String> = t.colors.iter().map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
-                        let doc = serde_json::json!({ "colors": v, "brightness": t.bright });
-                        t.status = match std::fs::write(t.file("profil"), serde_json::to_string(&doc).unwrap()) { Ok(_) => format!("Gespeichert: {}", t.file("profil")), Err(e) => format!("Fehler: {e}") };
-                        cx.notify(); })))
-                    .child(self.btn("load", "Laden", false).on_click(cx.listener(|t, _, _, cx| {
-                        let doc: Option<serde_json::Value> = std::fs::read_to_string(t.file("profil")).ok().and_then(|s| serde_json::from_str(&s).ok());
-                        // altes Format: reine Liste; neues Format: { colors, brightness }
-                        let (list, br) = match &doc { Some(serde_json::Value::Array(a)) => (Some(a.clone()), None), Some(o) => (o["colors"].as_array().cloned(), o["brightness"].as_u64()), None => (None, None) };
-                        if let Some(b) = br { t.bright = (b as u32).min(100); }
-                        let l: Option<Vec<String>> = list.map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect());
-                        match l { Some(l) => { for (i, h) in l.iter().enumerate().take(NLED) { if let Ok(v) = u32::from_str_radix(h.trim_start_matches('#'), 16) { t.colors[i] = hex(v); } } t.rainbow = None; t.push(); t.status = "Profil geladen".into(); }
-                            None => t.status = "Kein Profil gefunden".into() }
-                        cx.notify(); })))
+                    .child(self.btn("save", "Profil speichern", false).on_click(cx.listener(|t, _, _, cx| { t.save_active(); t.status = format!("Profil „{}“ gespeichert", t.set.active); cx.notify(); })))
                     .child(self.btn("check", "LED-Positionen prüfen", true).on_click(cx.listener(|t, _, _, cx| { t.modal = true; t.sel = None; cx.notify(); })))))
     }
 
@@ -681,7 +740,15 @@ impl Render for Studio {
                 .child(div().flex().gap_4().items_start()
                     .child(div().flex().flex_col().gap_3().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
                         .child(div().flex().justify_between().items_center()
-                            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(self.kb.as_ref().map_or("Tastatur".to_string(), |k| k.name.clone())))
+                            .child(div().flex().items_center().gap_3()
+                                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(self.kb.as_ref().map_or("Tastatur".to_string(), |k| k.name.clone())))
+                                .when(self.proto == Proto::Razer, |d| { let mut row = d.child(div().flex().gap_1());
+                                    for (i, (k, _, name)) in layout::KINDS.iter().enumerate() {
+                                        let k = *k; let on = layout::kind() == k;
+                                        row = row.child(div().id(("lay", i)).px_2().rounded_md().text_size(px(11.)).cursor_pointer().border_1().border_color(rgb(if on { ACCENT } else { LINE }))
+                                            .text_color(rgb(if on { TEXT } else { MUTED })).child(*name).on_click(cx.listener(move |t, _, _, cx| { t.set_layout(k); cx.notify(); })));
+                                    }
+                                    row }))
                             .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("Linksklick/Ziehen = färben · Rechtsklick = aus{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() }))))
                         .child(self.keyboard(cx, U, false)))
                     .child(self.mouse_card(cx)))
@@ -691,6 +758,10 @@ impl Render for Studio {
             .when(self.modal, |d| d.child(self.modal_panel(cx)))
             .when(self.smodal, |d| d.child(self.scripts_panel(cx)))
             .when(self.amodal, |d| d.child(self.editor_panel(cx)))
+            .when(self.emodal, |d| d.child(self.effects_panel(cx)))
+            .when(self.kmodal, |d| d.child(self.keys_panel(cx)))
+            .when(self.pmodal, |d| d.child(self.profiles_panel(cx)))
+            .when(self.cmodal, |d| d.child(self.color_panel(cx)))
     }
 }
 

@@ -59,6 +59,10 @@ local function layer_color(i, L, key, dt)
   if fx == 'static' then
     local c = L.cols[1] or { 0, 0, 0, 0 }
     return c[1], c[2], c[3], c[4] / 100
+  elseif fx == 'breathing' then
+    local c = L.cols[1] or { 255, 255, 255, 100 }
+    local k = 0.5 + 0.5 * math.sin(t * L.speed / 6 - math.pi / 2)
+    return c[1], c[2], c[3], (c[4] / 100) * k * k
   elseif fx == 'spectrum' then
     local u = (t * L.speed / 40) % 1
     if #L.cols > 0 then return grad(L, u) end

@@ -1,6 +1,17 @@
 //! Physische Tastenlayouts (deutsch/ISO) + vermutete Standard-Zuordnung Taste -> LED-Slot.
 //! Slot = Spalte * 6 + Zeile. Die Standardwerte sind Vermutungen und werden im LED-Check korrigiert.
 use crate::kb::Proto;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+
+/// Tastatur-Layout (nur fuer Razer waehlbar; die ISY-Tastatur ist deutsch/ISO).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind { IsoDe, IsoUk, AnsiUs }
+pub const KINDS: [(Kind, &str, &str); 3] = [(Kind::IsoDe, "iso-de", "ISO-DE"), (Kind::IsoUk, "iso-uk", "ISO-UK"), (Kind::AnsiUs, "ansi-us", "ANSI-US")];
+static KIND: AtomicU8 = AtomicU8::new(0);
+pub fn set_kind(k: Kind) { KIND.store(KINDS.iter().position(|x| x.0 == k).unwrap_or(0) as u8, Relaxed); }
+pub fn kind() -> Kind { KINDS[KIND.load(Relaxed) as usize % 3].0 }
+pub fn kind_from(id: &str) -> Kind { KINDS.iter().find(|k| k.1 == id).map_or(Kind::IsoDe, |k| k.0) }
+pub fn kind_id(k: Kind) -> &'static str { KINDS.iter().find(|x| x.0 == k).map_or("iso-de", |x| x.1) }
 
 pub struct Key { pub id: &'static str, pub label: &'static str, pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub join: u8 } // join: 1 = oberer, 2 = unterer Teil einer L-foermigen Taste
 
@@ -21,6 +32,22 @@ capslock:Caps:1.75 a s d f g h j k l ö ä # ~enter::1.25 _:0.25 _:3 _:0.25 n4:4
 lshift:Shift:1.25 <:< y x c v b n m ,:, .:. -:- rshift:Shift:2.75 _:0.25 _:1 up:↑ _:1 _:0.25 n1:1 n2:2 n3:3 nenter:Enter:1:2
 lctrl:Strg:1.25 lwin:Win:1.25 lalt:Alt:1.25 space:Space:6.25 ralt:AltGr:1.25 fn:Fn:1.25 menu:Menü:1.25 rctrl:Strg:1.25 _:0.25 left:← down:↓ right:→ _:0.25 n0:0:2 n.:,";
 
+const RAZER_US: &str = "\
+escape:Esc _:1 f1:F1 f2:F2 f3:F3 f4:F4 f5:F5 f6:F6 f7:F7 f8:F8 f9:F9 f10:F10 f11:F11 f12:F12 _:0.25 printscreen:Druck scrolllock:Rollen pause:Pause _:0.25 mprev:⏮ mplay:⏯ mnext:⏭ mmute:🔇
+`:` 1 2 3 4 5 6 7 8 9 0 -:- =:= backspace:Backsp:2 _:0.25 insert:Einfg home:Pos1 pageup:Bild↑ _:0.25 numlock:Num n/:/ n*:* n-:-
+tab:Tab:1.5 q w e r t y u i o p [:[ ]:] \\:\\:1.5 _:0.25 delete:Entf end:Ende pagedown:Bild↓ _:0.25 n7:7 n8:8 n9:9 n+:+:1:2
+capslock:Caps:1.75 a s d f g h j k l ;:; ':' enter:Enter:2.25 _:0.25 _:3 _:0.25 n4:4 n5:5 n6:6
+lshift:Shift:2.25 z x c v b n m ,:, .:. /:/ rshift:Shift:2.75 _:0.25 _:1 up:↑ _:1 _:0.25 n1:1 n2:2 n3:3 nenter:Enter:1:2
+lctrl:Strg:1.25 lwin:Win:1.25 lalt:Alt:1.25 space:Space:6.25 ralt:AltGr:1.25 fn:Fn:1.25 menu:Menü:1.25 rctrl:Strg:1.25 _:0.25 left:← down:↓ right:→ _:0.25 n0:0:2 n.:,";
+
+const RAZER_UK: &str = "\
+escape:Esc _:1 f1:F1 f2:F2 f3:F3 f4:F4 f5:F5 f6:F6 f7:F7 f8:F8 f9:F9 f10:F10 f11:F11 f12:F12 _:0.25 printscreen:Druck scrolllock:Rollen pause:Pause _:0.25 mprev:⏮ mplay:⏯ mnext:⏭ mmute:🔇
+`:` 1 2 3 4 5 6 7 8 9 0 -:- =:= backspace:Backsp:2 _:0.25 insert:Einfg home:Pos1 pageup:Bild↑ _:0.25 numlock:Num n/:/ n*:* n-:-
+tab:Tab:1.5 q w e r t y u i o p [:[ ]:] enter:Enter:1.5 _:0.25 delete:Entf end:Ende pagedown:Bild↓ _:0.25 n7:7 n8:8 n9:9 n+:+:1:2
+capslock:Caps:1.75 a s d f g h j k l ;:; ':' #:# ~enter::1.25 _:0.25 _:3 _:0.25 n4:4 n5:5 n6:6
+lshift:Shift:1.25 \\:\\ z x c v b n m ,:, .:. /:/ rshift:Shift:2.75 _:0.25 _:1 up:↑ _:1 _:0.25 n1:1 n2:2 n3:3 nenter:Enter:1:2
+lctrl:Strg:1.25 lwin:Win:1.25 lalt:Alt:1.25 space:Space:6.25 ralt:AltGr:1.25 fn:Fn:1.25 menu:Menü:1.25 rctrl:Strg:1.25 _:0.25 left:← down:↓ right:→ _:0.25 n0:0:2 n.:,";
+
 /// Standard-Slots. ISY: "id=slot"; Razer: "id=zeile,spalte" (Vermutung aus der Razer-Matrix, im LED-Check pruefen)
 const ISY_DEF: &str = "escape=0 f1=12 f2=18 f3=24 f4=30 f5=36 f6=42 f7=48 f8=54 f9=60 f10=66 f11=72 f12=78 ^=1 1=7 2=13 3=19 4=25 5=31 6=37 7=43 8=49 9=55 0=61 ß=67 ´=73 backspace=79 home=91 \
 tab=2 q=8 w=14 e=20 r=26 t=32 z=38 u=44 i=50 o=56 p=62 ü=68 +=74 enter=81 pageup=97 capslock=3 a=9 s=15 d=21 f=27 g=33 h=39 j=45 k=51 l=57 ö=63 ä=69 #=75 pagedown=98 \
@@ -36,7 +63,7 @@ lctrl=5,1 lwin=5,2 lalt=5,3 space=5,7 ralt=5,11 fn=5,12 menu=5,13 rctrl=5,14 lef
 pub struct Layout { pub keys: Vec<Key>, pub w: f32, pub h: f32 }
 
 pub fn build(proto: Proto) -> Layout {
-    let src = if proto == Proto::Razer { RAZER } else { ISY };
+    let src = if proto != Proto::Razer { ISY } else { match kind() { Kind::IsoDe => RAZER, Kind::IsoUk => RAZER_UK, Kind::AnsiUs => RAZER_US } };
     let (mut keys, mut maxw) = (vec![], 0f32);
     let mut y = 0f32;
     for (ri, row) in src.lines().enumerate() {
@@ -64,9 +91,35 @@ pub fn build(proto: Proto) -> Layout {
 
 pub fn defaults(proto: Proto) -> Vec<(&'static str, usize)> {
     let razer = proto == Proto::Razer;
-    (if razer { RAZER_DEF } else { ISY_DEF }).split_whitespace().filter_map(|t| {
+    (if !razer { ISY_DEF } else { match kind() { Kind::IsoDe => RAZER_DEF, Kind::IsoUk => RAZER_UK_DEF, Kind::AnsiUs => RAZER_US_DEF } }).split_whitespace().filter_map(|t| {
         let (id, v) = t.rsplit_once('=')?;
         let slot = if razer { let (r, c) = v.split_once(',')?; c.parse::<usize>().ok()? * 6 + r.parse::<usize>().ok()? } else { v.parse().ok()? };
         Some((id, slot))
     }).collect()
+}
+
+const RAZER_US_DEF: &str = "`=1,1 -=1,12 ==1,13 y=2,7 [=2,12 ]=2,13 \\=2,14 ;=3,11 '=3,12 z=4,3 /=4,12 escape=0,1 f1=0,3 f2=0,4 f3=0,5 f4=0,6 f5=0,7 f6=0,8 f7=0,9 f8=0,10 f9=0,11 f10=0,12 f11=0,13 f12=0,14 printscreen=0,15 scrolllock=0,16 pause=0,17 mprev=0,18 mplay=0,19 mnext=0,20 mmute=0,21 1=1,2 2=1,3 3=1,4 4=1,5 5=1,6 6=1,7 7=1,8 8=1,9 9=1,10 0=1,11 backspace=1,14 insert=1,15 home=1,16 pageup=1,17 numlock=1,18 n/=1,19 n*=1,20 n-=1,21 tab=2,1 q=2,2 w=2,3 e=2,4 r=2,5 t=2,6 u=2,8 i=2,9 o=2,10 p=2,11 delete=2,15 end=2,16 pagedown=2,17 n7=2,18 n8=2,19 n9=2,20 n+=2,21 capslock=3,1 a=3,2 s=3,3 d=3,4 f=3,5 g=3,6 h=3,7 j=3,8 k=3,9 l=3,10 enter=3,14 n4=3,18 n5=3,19 n6=3,20 lshift=4,1 x=4,4 c=4,5 v=4,6 b=4,7 n=4,8 m=4,9 ,=4,10 .=4,11 rshift=4,14 up=4,16 n1=4,18 n2=4,19 n3=4,20 nenter=4,21 lctrl=5,1 lwin=5,2 lalt=5,3 space=5,7 ralt=5,11 fn=5,12 menu=5,13 rctrl=5,14 left=5,15 down=5,16 right=5,17 n0=5,18 n.=5,20";
+const RAZER_UK_DEF: &str = "`=1,1 -=1,12 ==1,13 y=2,7 [=2,12 ]=2,13 ;=3,11 '=3,12 #=3,13 \\=4,2 z=4,3 /=4,12 escape=0,1 f1=0,3 f2=0,4 f3=0,5 f4=0,6 f5=0,7 f6=0,8 f7=0,9 f8=0,10 f9=0,11 f10=0,12 f11=0,13 f12=0,14 printscreen=0,15 scrolllock=0,16 pause=0,17 mprev=0,18 mplay=0,19 mnext=0,20 mmute=0,21 1=1,2 2=1,3 3=1,4 4=1,5 5=1,6 6=1,7 7=1,8 8=1,9 9=1,10 0=1,11 backspace=1,14 insert=1,15 home=1,16 pageup=1,17 numlock=1,18 n/=1,19 n*=1,20 n-=1,21 tab=2,1 q=2,2 w=2,3 e=2,4 r=2,5 t=2,6 u=2,8 i=2,9 o=2,10 p=2,11 delete=2,15 end=2,16 pagedown=2,17 n7=2,18 n8=2,19 n9=2,20 n+=2,21 capslock=3,1 a=3,2 s=3,3 d=3,4 f=3,5 g=3,6 h=3,7 j=3,8 k=3,9 l=3,10 enter=3,14 n4=3,18 n5=3,19 n6=3,20 lshift=4,1 x=4,4 c=4,5 v=4,6 b=4,7 n=4,8 m=4,9 ,=4,10 .=4,11 rshift=4,14 up=4,16 n1=4,18 n2=4,19 n3=4,20 nenter=4,21 lctrl=5,1 lwin=5,2 lalt=5,3 space=5,7 ralt=5,11 fn=5,12 menu=5,13 rctrl=5,14 left=5,15 down=5,16 right=5,17 n0=5,18 n.=5,20";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alle_layouts_haben_zuordnung_und_passende_breite() {
+        for (k, id, _) in KINDS {
+            set_kind(k);
+            let l = build(Proto::Razer);
+            let def: std::collections::HashMap<_, _> = defaults(Proto::Razer).into_iter().collect();
+            for key in l.keys.iter().filter(|k| k.join != 2 && !k.label.is_empty()) {
+                assert!(def.contains_key(key.id), "{id}: Taste {} ohne Standard-Slot", key.id);
+            }
+            // jede Zeile der Haupttastatur ist 15 Einheiten breit -> gleiche Gesamtbreite wie ISO-DE
+            assert!((l.w - 22.5).abs() < 0.01, "{id}: Breite {}", l.w);
+            // ein Slot darf nur einmal vergeben sein
+            let mut seen = std::collections::HashSet::new();
+            for (kid, s) in defaults(Proto::Razer) { assert!(seen.insert(s), "{id}: Slot {s} doppelt ({kid})"); }
+        }
+        set_kind(Kind::IsoDe);
+    }
 }

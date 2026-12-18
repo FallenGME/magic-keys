@@ -3,7 +3,7 @@ use mlua::{Lua, LuaOptions, StdLib, Table};
 
 const ENGINE: &str = include_str!("../scripts/engine.lua.txt");
 
-pub const EFFECTS: [(&str, &str); 6] = [("static", "Statisch"), ("spectrum", "Spektrum"), ("wave", "Welle"),
+pub const EFFECTS: [(&str, &str); 7] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
     ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne")];
 
 pub fn fx_label(fx: &str) -> &'static str {
@@ -45,7 +45,7 @@ impl Layer {
 
     pub fn uses(&self, what: &str) -> bool {
         match what {
-            "speed" => matches!(self.fx.as_str(), "spectrum" | "wave" | "ripple"),
+            "speed" => matches!(self.fx.as_str(), "spectrum" | "wave" | "ripple" | "breathing"),
             "width" => matches!(self.fx.as_str(), "wave" | "ripple"),
             "angle" | "split" => self.fx == "wave",
             "dur" => matches!(self.fx.as_str(), "reactive" | "starlight"),

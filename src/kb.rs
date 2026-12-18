@@ -27,6 +27,21 @@ pub type Rgb = [u8; 3];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Proto { Sino, Razer, Mouse }
 
+/// Faehigkeiten je Protokoll: (Funktion, Status, Hinweis). Status: Unterstützt / Teilweise unterstützt / Nicht unterstützt / Noch nicht getestet.
+impl Proto {
+    pub fn caps(self) -> Vec<(&'static str, &'static str, &'static str)> {
+        let tested = self.support();
+        let mut v = match self {
+            Proto::Mouse => vec![("Farben", tested, "2 Zonen: Mausrad und Logo")],
+            _ => vec![("Farben pro Taste", tested, "direkte LED-Steuerung per USB")],
+        };
+        v.push(("Hardware-Helligkeit", "Nicht unterstützt", "Software-Helligkeit statt Geräte-Einstellung"));
+        v.push(("Hardware-Effekte", "Nicht unterstützt", "Effekte laufen als Software-Effekt in Magic Keys"));
+        if self != Proto::Mouse { v.push(("Umbelegung & Makros", "Unterstützt", "per Windows-Eingabe, solange Magic Keys läuft")); }
+        v
+    }
+}
+
 /// Wie gut ein Geraet getestet ist (ehrliche Einstufung, keine Annahme).
 impl Proto {
     pub fn support(self) -> &'static str {

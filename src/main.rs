@@ -1,5 +1,7 @@
 //! RGB Studio - Per-Key-RGB fuer ISY IGK-6500, Razer Ornata V2 und ROCCAT Kone Pro Air (GPUI).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod anim;
+mod editor;
 mod kb;
 mod keys;
 mod layout;
@@ -109,6 +111,11 @@ struct Studio {
     poller: Option<keys::Poller>,
     smodal: bool,
     smsg: (String, bool), // Text, ist Fehler
+    amodal: bool,
+    alayers: Vec<anim::Layer>,
+    asel: usize,
+    aname: String,
+    amsg: (String, bool),
     last_tick: Instant,
     last_check: Instant,
 }
@@ -119,7 +126,7 @@ impl Studio {
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
-            scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now() };
+            scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now() };
         s.set_proto(Proto::Sino);
         s.connect();
         updater::cleanup();
@@ -128,6 +135,9 @@ impl Studio {
         s.smodal = std::env::args().any(|a| a == "scripts"); // Debug: Dialog direkt oeffnen
         if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("run=").map(String::from)) { // Debug/Autostart: run=<Skriptname>
             if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.start_script(&p); }
+        }
+        if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("anim=").map(String::from)) { // Debug: Editor mit Skript oeffnen
+            if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.editor_open(); s.editor_load_pub(&p); }
         }
         updater::start(&s.upd);
         s.modal = std::env::args().any(|a| a == "--modal" || a == "modal"); // Debug: Dialog direkt oeffnen
@@ -426,6 +436,7 @@ impl Studio {
                 .child(div().flex().items_center().gap_1()
                     .child(div().size(px(8.)).rounded_full().bg(rgb(if ok { OK } else { WARN })))
                     .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(if ok { "USB verbunden" } else { "USB getrennt" })))
+                .child(self.btn("anim", "Animation", false).on_click(cx.listener(|t, _, _, cx| { t.editor_open(); t.menu = false; cx.notify(); })))
                 .child(self.btn("scripts", if self.script.is_some() { "● Skripte" } else { "Skripte" }, self.script.is_some())
                     .on_click(cx.listener(|t, _, _, cx| { t.refresh_scripts(); t.smodal = true; t.menu = false; cx.notify(); })))
                 .child(self.btn("menu", &format!("{label}  ▾"), false).on_click(cx.listener(|t, _, _, cx| { t.menu = !t.menu; cx.notify(); })))
@@ -556,6 +567,7 @@ impl Studio {
             .child(list)
             .child(div().text_size(px(12.)).text_color(rgb(if self.smsg.1 { WARN } else { OK })).child(self.smsg.0.clone()))
             .child(div().flex().justify_end().gap_2()
+                .child(self.btn("sanim", "Animations-Editor", false).on_click(cx.listener(|t, _, _, cx| { t.editor_open(); cx.notify(); })))
                 .child(self.btn("sfolder", "Ordner öffnen", false).on_click(cx.listener(|_, _, _, _| { spawn_hidden("explorer.exe", &[&scripts_dir().to_string_lossy()]); })))
                 .child(self.btn("sreload", "Fehlende Beispiele anlegen", false).on_click(cx.listener(|t, _, _, cx| { ensure_examples(); t.refresh_scripts(); cx.notify(); })))
                 .child(self.btn("sstop", "Skript stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); cx.notify(); })))
@@ -620,12 +632,13 @@ impl Render for Studio {
             .when(self.menu, |d| d.child(self.menu_panel(cx)))
             .when(self.modal, |d| d.child(self.modal_panel(cx)))
             .when(self.smodal, |d| d.child(self.scripts_panel(cx)))
+            .when(self.amodal, |d| d.child(self.editor_panel(cx)))
     }
 }
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1300.), px(660.)), cx);
+        let bounds = Bounds::centered(None, size(px(1360.), px(780.)), cx);
         cx.open_window(
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions { title: Some("RGB Studio".into()), ..Default::default() }), ..Default::default() },

@@ -1,0 +1,153 @@
+//! Datenmodell des Animations-Editors: Ebenen -> Lua-Skript (und zurueck, solange es aus dem Editor stammt).
+use mlua::{Lua, LuaOptions, StdLib, Table};
+
+const ENGINE: &str = include_str!("../scripts/engine.lua.txt");
+
+pub const EFFECTS: [(&str, &str); 6] = [("static", "Statisch"), ("spectrum", "Spektrum"), ("wave", "Welle"),
+    ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne")];
+
+pub fn fx_label(fx: &str) -> &'static str {
+    EFFECTS.iter().find(|e| e.0 == fx).map(|e| e.1).unwrap_or(if fx == "audiometer" { "Audio (simuliert)" } else { "Unbekannt" })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub fx: String,
+    pub alpha: i32,        // 0..100
+    pub start: String,     // auto | onkeypress | onselectedkeypress
+    pub angle: i32,
+    pub speed: i32,
+    pub width: i32,
+    pub split: bool,
+    pub dur: String,       // short | medium | long
+    pub density: i32,
+    pub boost: f64,
+    pub cols: Vec<[u8; 4]>, // r,g,b, Deckkraft 0..100 (0 = transparent)
+    pub stops: Option<Vec<f64>>,
+    pub keys: Option<Vec<String>>, // None = alle Tasten
+    pub ci: usize,         // gewaehlte Farbe (nur UI)
+}
+
+impl Layer {
+    pub fn new(fx: &str) -> Layer {
+        let cols: Vec<[u8; 4]> = match fx {
+            "static" => vec![[255, 0, 80, 100]],
+            "spectrum" => vec![[255, 0, 0, 100], [255, 255, 0, 100], [0, 255, 0, 100], [0, 255, 255, 100], [0, 0, 255, 100], [255, 0, 255, 100], [255, 0, 0, 100]],
+            "wave" => vec![[255, 0, 128, 100], [0, 128, 255, 100], [255, 0, 128, 100]],
+            "reactive" => vec![[255, 255, 255, 100], [255, 64, 0, 0]],
+            "ripple" => vec![[255, 255, 255, 100], [0, 128, 255, 0]],
+            _ => vec![[255, 255, 255, 100]],
+        };
+        Layer { fx: fx.into(), alpha: 100, start: if fx == "ripple" { "onkeypress" } else { "auto" }.into(), angle: 0,
+            speed: if fx == "ripple" { 20 } else { 5 }, width: if fx == "ripple" { 300 } else { 100 }, split: false, dur: "medium".into(),
+            density: 10, boost: 1.0, cols, stops: None, keys: None, ci: 0 }
+    }
+
+    pub fn uses(&self, what: &str) -> bool {
+        match what {
+            "speed" => matches!(self.fx.as_str(), "spectrum" | "wave" | "ripple"),
+            "width" => matches!(self.fx.as_str(), "wave" | "ripple"),
+            "angle" | "split" => self.fx == "wave",
+            "dur" => matches!(self.fx.as_str(), "reactive" | "starlight"),
+            "density" => self.fx == "starlight",
+            "start" => self.fx == "ripple",
+            "boost" => self.fx == "audiometer",
+            _ => false,
+        }
+    }
+}
+
+fn lua_str(s: &str) -> String { format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"")) }
+
+fn layer_lua(l: &Layer) -> String {
+    let cols: Vec<String> = l.cols.iter().map(|c| format!("{{{},{},{},{}}}", c[0], c[1], c[2], c[3])).collect();
+    let mut s = format!("{{fx={}, alpha={:.2}, start={}, angle={}, speed={}, width={}, split={}, dur={}, density={}, boost={:.2}, cols={{{}}}",
+        lua_str(&l.fx), l.alpha as f64 / 100.0, lua_str(&l.start), l.angle, l.speed, l.width, l.split, lua_str(&l.dur), l.density, l.boost, cols.join(","));
+    if let Some(st) = &l.stops { s += &format!(", stops={{{}}}", st.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>().join(",")); }
+    match &l.keys {
+        Some(k) => s += &format!(", keys={{{}}}", k.iter().map(|k| lua_str(k)).collect::<Vec<_>>().join(",")),
+        None => s += ", bg=true",
+    }
+    s + "}"
+}
+
+/// Komplettes Skript: Kopf + LAYERS-Tabelle + Engine.
+pub fn generate(layers: &[Layer]) -> String {
+    let body: Vec<String> = layers.iter().map(|l| format!("  -- {}\n  {}", fx_label(&l.fx), layer_lua(l))).collect();
+    format!("-- Mit dem Animations-Editor von RGB Studio erstellt. Ebenen werden von unten nach oben ueberlagert.\n-- Die LAYERS-Tabelle kann hier von Hand geaendert oder im Editor wieder geladen werden.\nlocal LAYERS = {{\n{}\n}}\n\n{}",
+        body.join(",\n"), ENGINE)
+}
+
+/// Liest die LAYERS-Tabelle eines Skripts (Editor-Format). Der Rest des Skripts wird nur gelesen, nie ausgefuehrt.
+pub fn parse(src: &str) -> Result<Vec<Layer>, String> {
+    let start = src.find("local LAYERS").ok_or("Keine LAYERS-Tabelle – dieses Skript stammt nicht aus dem Editor")?;
+    let open = start + src[start..].find('{').ok_or("LAYERS-Tabelle unvollständig")?;
+    let (mut depth, mut end) = (0i32, None);
+    let mut in_str = false;
+    let b = src.as_bytes();
+    let mut i = open;
+    while i < b.len() {
+        match b[i] {
+            b'"' if !(i > 0 && b[i - 1] == b'\\') => in_str = !in_str,
+            b'{' if !in_str => depth += 1,
+            b'}' if !in_str => { depth -= 1; if depth == 0 { end = Some(i); break; } }
+            _ => {}
+        }
+        i += 1;
+    }
+    let end = end.ok_or("LAYERS-Tabelle unvollständig")?;
+    let lua = Lua::new_with(StdLib::NONE, LuaOptions::new()).map_err(|e| e.to_string())?;
+    let t: Table = lua.load(format!("return {}", &src[open..=end])).eval().map_err(|e| e.to_string())?;
+    let mut out = vec![];
+    for v in t.sequence_values::<Table>() {
+        let v = v.map_err(|e| e.to_string())?;
+        let fx: String = v.get("fx").map_err(|e| e.to_string())?;
+        let mut l = Layer::new(&fx);
+        let num = |k: &str, d: f64| v.get::<Option<f64>>(k).ok().flatten().unwrap_or(d);
+        l.alpha = (num("alpha", 1.0) * 100.0).round() as i32;
+        l.angle = num("angle", 0.0) as i32; l.speed = num("speed", l.speed as f64) as i32; l.width = num("width", l.width as f64) as i32;
+        l.density = num("density", 10.0) as i32; l.boost = num("boost", 1.0);
+        l.split = v.get::<Option<bool>>("split").ok().flatten().unwrap_or(false);
+        if let Some(s) = v.get::<Option<String>>("start").ok().flatten() { l.start = s; }
+        if let Some(s) = v.get::<Option<String>>("dur").ok().flatten() { l.dur = s; }
+        if let Some(cs) = v.get::<Option<Table>>("cols").ok().flatten() {
+            l.cols = cs.sequence_values::<Table>().filter_map(|c| c.ok()).map(|c| {
+                let g = |i: i64, d: f64| c.get::<Option<f64>>(i).ok().flatten().unwrap_or(d).clamp(0., 255.) as u8;
+                [g(1, 0.), g(2, 0.), g(3, 0.), g(4, 100.).min(100)]
+            }).collect();
+        }
+        if let Some(st) = v.get::<Option<Table>>("stops").ok().flatten() { l.stops = Some(st.sequence_values::<f64>().filter_map(|x| x.ok()).collect()); }
+        if v.get::<Option<bool>>("bg").ok().flatten() != Some(true) {
+            if let Some(ks) = v.get::<Option<Table>>("keys").ok().flatten() { l.keys = Some(ks.sequence_values::<String>().filter_map(|x| x.ok()).collect()); }
+        }
+        out.push(l);
+    }
+    if out.is_empty() { return Err("Die LAYERS-Tabelle ist leer".into()); }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rundreise_und_beispiele() {
+        for src in [include_str!("../scripts/06_clix_mini.lua"), include_str!("../scripts/07_aurora_borealis.lua"),
+                    include_str!("../scripts/08_ambient_dream.lua"), include_str!("../scripts/09_butterfly_nebula.lua")] {
+            let a = parse(src).unwrap();
+            let b = parse(&generate(&a)).unwrap();
+            assert_eq!(a.len(), b.len());
+            for (x, y) in a.iter().zip(&b) {
+                assert_eq!((&x.fx, x.alpha, &x.cols, &x.keys, x.speed, x.width), (&y.fx, y.alpha, &y.cols, &y.keys, y.speed, y.width));
+            }
+        }
+        assert!(parse("print('x')").is_err());
+    }
+
+    #[test]
+    fn neue_ebenen_erzeugen_gueltiges_lua() {
+        let ls: Vec<Layer> = EFFECTS.iter().map(|e| Layer::new(e.0)).collect();
+        let src = generate(&ls);
+        assert_eq!(parse(&src).unwrap().len(), ls.len());
+    }
+}

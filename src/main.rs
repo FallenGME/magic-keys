@@ -1,0 +1,463 @@
+//! RGB Studio - Per-Key-RGB fuer ISY IGK-6500, Razer Ornata V2 und ROCCAT Kone Pro Air (GPUI).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod kb;
+mod layout;
+mod updater;
+
+use gpui::prelude::*;
+use gpui::*;
+use kb::{Candidate, Kb, Proto, Rgb, NLED};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+// Farben (dunkles Studio-Design)
+const BG: u32 = 0x0e1013;
+const PANEL: u32 = 0x15181d;
+const PANEL2: u32 = 0x1b1f26;
+const LINE: u32 = 0x2a2f38;
+const TEXT: u32 = 0xe8eaed;
+const MUTED: u32 = 0x8b93a1;
+const ACCENT: u32 = 0x2f6bff;
+const OK: u32 = 0x4cc38a;
+const WARN: u32 = 0xe5946b;
+const PALETTE: [u32; 18] = [0xff0000, 0xff4000, 0xff8000, 0xffc000, 0xffff00, 0x80ff00, 0x00ff00, 0x00ff80, 0x00ffff,
+    0x0080ff, 0x0000ff, 0x4000ff, 0x8000ff, 0xff00ff, 0xff0080, 0xffffff, 0x808080, 0x402000];
+const U: f32 = 40.0; // Tasteneinheit im Hauptfenster
+const UM: f32 = 33.0; // ... im LED-Check-Dialog
+
+fn hex(c: u32) -> Rgb { [(c >> 16) as u8, (c >> 8) as u8, c as u8] }
+fn fill(c: Rgb) -> Rgba { rgb(((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32) }
+fn hsv(h: f32) -> Rgb {
+    let f = |n: f32| { let k = (n + h * 6.0) % 6.0; ((1.0 - k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0) as u8 };
+    [f(5.0), f(3.0), f(1.0)]
+}
+fn lum(c: Rgb) -> u32 { (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10 }
+
+struct Studio {
+    focus: FocusHandle,
+    kb: Option<Kb>,
+    mouse: Option<Kb>,
+    cands: Vec<Candidate>,
+    others: Vec<String>,
+    layout: layout::Layout,
+    proto: Proto,
+    map: HashMap<&'static str, usize>, // Taste -> LED-Slot
+    colors: Vec<Rgb>,
+    mcolors: [Rgb; 2],
+    cur: Rgb,
+    rainbow: Option<f32>,
+    menu: bool,
+    modal: bool,
+    sel: Option<&'static str>,
+    slot: usize,
+    test: bool,
+    auto: Option<(usize, Instant)>,
+    mods: Modifiers,
+    status: String,
+    upd: updater::Shared,
+    upd_seen: updater::State,
+}
+
+impl Studio {
+    fn new(cx: &mut Context<Self>) -> Self {
+        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, cands: vec![], others: vec![], layout: layout::build(Proto::Sino),
+            proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], rainbow: None,
+            menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
+            upd: updater::shared(), upd_seen: updater::State::Idle };
+        s.set_proto(Proto::Sino);
+        s.connect();
+        updater::cleanup();
+        updater::start(&s.upd);
+        s.modal = std::env::args().any(|a| a == "--modal" || a == "modal"); // Debug: Dialog direkt oeffnen
+        cx.spawn(async move |this, cx| loop { // Takt: Regenbogen, Auto-Scan-Timeout, Verbindungs-Check
+            cx.background_executor().timer(Duration::from_millis(50)).await;
+            if this.update(cx, |t, cx| t.tick(cx)).is_err() { break; }
+        }).detach();
+        s
+    }
+
+    // ---------- Geraete ----------
+    fn file(&self, base: &str) -> String { format!("{base}_{}.json", if self.proto == Proto::Razer { "razer" } else { "isy" }) }
+
+    fn set_proto(&mut self, p: Proto) {
+        self.proto = p;
+        self.layout = layout::build(p);
+        self.map = layout::defaults(p).into_iter().collect();
+        self.colors = vec![[0; 3]; NLED];
+        if let Some(o) = std::fs::read_to_string(self.file("map")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
+            for k in &self.layout.keys {
+                match o.get(k.id).and_then(|v| v.as_i64()) { Some(v) if v >= 0 => { self.map.insert(k.id, v as usize); } Some(_) => { self.map.remove(k.id); } None => {} }
+            }
+        }
+    }
+
+    fn connect(&mut self) {
+        self.kb = None;
+        self.mouse = None;
+        let (cands, others, rep) = kb::scan();
+        let _ = std::fs::write("scan.txt", &rep);
+        let best = |mouse: bool| cands.iter().filter(|c| c.model.is_some() && (c.proto == Proto::Mouse) == mouse)
+            .max_by_key(|c| (c.strict, c.known, c.key.1 == 0x2C92)).map(Kb::open); // Kabel vor Dongle
+        let mut msg = vec![];
+        match best(false) {
+            Some(Ok(k)) => { msg.push(format!("{} verbunden", k.name)); if k.proto != self.proto { self.set_proto(k.proto); } self.kb = Some(k); }
+            Some(Err(e)) => msg.push(format!("Tastatur-Fehler: {e}")),
+            None => msg.push(if others.is_empty() { "keine Tastatur gefunden".into() } else { "Tastatur erkannt, aber nicht unterstützt".into() }),
+        }
+        match best(true) { Some(Ok(k)) => { msg.push(format!("{} verbunden", k.name)); self.mouse = Some(k); } Some(Err(e)) => msg.push(format!("Maus-Fehler: {e}")), None => {} }
+        self.cands = cands;
+        self.others = others;
+        self.status = msg.join("  ·  ");
+        self.push();
+    }
+
+    fn open(&mut self, i: usize) {
+        let c = &self.cands[i];
+        match Kb::open(c) {
+            Ok(k) if k.proto == Proto::Mouse => { self.mouse = Some(k); }
+            Ok(k) => { self.kb = None; if k.proto != self.proto { self.set_proto(k.proto); } self.kb = Some(k); }
+            Err(e) => { self.status = format!("Fehler: {e}"); return; }
+        }
+        self.push();
+    }
+
+    fn frame(&self) -> Vec<Rgb> {
+        let mut f = vec![[0u8; 3]; NLED];
+        if self.test { if self.slot < NLED { f[self.slot] = [255; 3]; } return f; }
+        if let Some((s, _)) = self.auto { if s < NLED { f[s] = [255; 3]; } return f; }
+        for k in &self.layout.keys {
+            if let Some(&s) = self.map.get(k.id) {
+                f[s] = match self.rainbow { Some(t) => hsv((t + k.x / self.layout.w).fract()), None => self.colors[s] };
+            }
+        }
+        f
+    }
+
+    fn push(&self) {
+        if let Some(k) = &self.kb { k.set(&self.frame()); }
+        if let Some(m) = &self.mouse { m.set(&self.mcolors); }
+    }
+
+    fn key_color(&self, id: &str) -> Rgb {
+        let f = self.map.get(id).map(|&s| self.frame()[s]);
+        f.unwrap_or([0; 3])
+    }
+
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let mut dirty = false;
+        if let Some(t) = self.rainbow.as_mut() { *t = (*t + 0.004).fract(); self.push(); dirty = true; }
+        if let Some((s, t0)) = self.auto { if t0.elapsed() > Duration::from_millis(3000) { self.auto_next(s); dirty = true; } }
+        if self.kb.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) {
+            self.kb = None; self.status = "Tastatur-Verbindung verloren – oben neu suchen".into(); dirty = true;
+        }
+        if self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) { self.mouse = None; dirty = true; }
+        let u = self.upd.lock().unwrap().clone();
+        if u != self.upd_seen {
+            self.upd_seen = u.clone();
+            dirty = true;
+            match u {
+                // nur melden, wenn der Nutzer die Pruefung selbst angestossen hat (Startpruefung bleibt still)
+                updater::State::Failed(e) if self.status.starts_with("Suche") => self.status = format!("Update-Prüfung: {e}"),
+                updater::State::UpToDate if self.status.starts_with("Suche") => self.status = format!("Version {} ist aktuell", updater::VERSION),
+                updater::State::Ready(..) if std::env::var("RGB_STUDIO_AUTOUPDATE").is_ok() => self.install_update(cx),
+                _ => {}
+            }
+        }
+        if dirty { cx.notify(); }
+    }
+
+    fn install_update(&mut self, cx: &mut Context<Self>) {
+        let st = self.upd.lock().unwrap().clone();
+        if let updater::State::Ready(_, path) = st {
+            self.kb = None; self.mouse = None; // Geraete sauber schliessen, bevor die neue Instanz startet
+            match updater::apply(&path) {
+                Ok(_) => cx.quit(),
+                Err(e) => { self.status = format!("Update fehlgeschlagen: {e}"); self.connect(); }
+            }
+        }
+    }
+
+    // ---------- Malen ----------
+    fn paint(&mut self, id: &'static str, clear: bool) {
+        let Some(&s) = self.map.get(id) else { return };
+        let c = if clear { [0; 3] } else { self.cur };
+        if self.colors[s] == c && self.rainbow.is_none() { return; }
+        self.colors[s] = c;
+        self.rainbow = None;
+        self.push();
+    }
+
+    // ---------- LED-Check / Auto-Scan ----------
+    fn assign(&mut self, id: &'static str, slot: usize) {
+        self.map.retain(|_, v| *v != slot);
+        self.map.insert(id, slot);
+    }
+    fn auto_next(&mut self, s: usize) {
+        let n = self.kb.as_ref().map_or(NLED, |k| k.nled);
+        if s + 1 >= n { self.auto = None; self.status = "Auto-Scan fertig – Zuordnung prüfen und speichern".into(); }
+        else { self.auto = Some((s + 1, Instant::now())); self.slot = s + 1; }
+        self.push();
+    }
+    fn save_map(&mut self) {
+        let m: serde_json::Map<_, _> = self.layout.keys.iter()
+            .map(|k| (k.id.to_string(), serde_json::Value::from(self.map.get(k.id).map_or(-1, |&v| v as i64)))).collect();
+        self.status = match std::fs::write(self.file("map"), serde_json::Value::Object(m).to_string()) {
+            Ok(_) => format!("Zuordnung gespeichert ({})", self.file("map")), Err(e) => format!("Fehler: {e}") };
+    }
+    fn auto_key(&mut self, id: &str) {
+        let Some((s, _)) = self.auto else { return };
+        if let Some(k) = self.layout.keys.iter().find(|k| k.id == id) { self.assign(k.id, s); self.auto_next(s); }
+    }
+    fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        if self.auto.is_none() { return; }
+        let ks = &ev.keystroke;
+        let mut id = ks.key.to_lowercase();
+        if id == "space" || id == " " { id = "space".into(); }
+        if id == "printscreen" || id == "sysrq" { id = "printscreen".into(); }
+        self.auto_key(&id);
+        cx.notify();
+    }
+    fn on_mods(&mut self, ev: &ModifiersChangedEvent, cx: &mut Context<Self>) {
+        let (old, new) = (self.mods, ev.modifiers);
+        self.mods = new;
+        if self.auto.is_none() { return; }
+        let pick = |a: &'static str, b: &'static str, this: &Self| if this.map.get(a).is_some_and(|&s| Some(s) == this.auto.map(|x| x.0)) || !this.map.contains_key(a) { a } else { b };
+        if new.control && new.alt && !(old.control && old.alt) { self.auto_key("ralt"); } // AltGr = Strg + Alt
+        else if new.shift && !old.shift { let id = pick("lshift", "rshift", self); self.auto_key(id); }
+        else if new.control && !old.control { let id = pick("lctrl", "rctrl", self); self.auto_key(id); }
+        else if new.alt && !old.alt { self.auto_key("lalt"); }
+        else if new.platform && !old.platform { self.auto_key("lwin"); }
+        cx.notify();
+    }
+
+    // ---------- UI-Bausteine ----------
+    fn btn(&self, id: &'static str, label: &str, primary: bool) -> Stateful<Div> {
+        div().id(id).px_3().py_1().rounded_md().border_1().border_color(rgb(if primary { ACCENT } else { LINE }))
+            .bg(rgb(if primary { ACCENT } else { PANEL2 })).text_size(px(13.)).text_color(rgb(TEXT)).cursor_pointer()
+            .hover(|s| s.bg(rgb(if primary { 0x4a80ff } else { 0x252a33 }))).child(label.to_string())
+    }
+
+    fn keyboard(&self, cx: &mut Context<Self>, u: f32, modal: bool) -> Div {
+        let lay = &self.layout;
+        let mut d = div().relative().w(px(lay.w * u)).h(px(lay.h * u));
+        for (i, k) in lay.keys.iter().enumerate() {
+            let id = k.id;
+            let slot = self.map.get(id).copied();
+            let c = self.key_color(id);
+            let on = lum(c) > 0 || c != [0, 0, 0];
+            let selected = modal && self.sel == Some(id);
+            let text = if on && lum(c) > 120 { 0x111111 } else { TEXT };
+            let mut e = div().id(("key", i + if modal { 1000 } else { 0 })).absolute().left(px(k.x * u)).top(px(k.y * u - if k.join == 2 { 1. } else { 0. }))
+                .w(px(k.w * u - 3. - if k.join == 2 { 1. } else { 0. })).h(px(k.h * u - 3. + if k.join == 1 { 3. } else if k.join == 2 { 1. } else { 0. })).rounded(px(5.)).border_1()
+                .when(k.join == 1, |d| d.border_b_0().rounded_br_none()).when(k.join == 2, |d| d.border_t_0().rounded_tl_none().rounded_tr_none())
+                .border_color(rgb(if selected { ACCENT } else if slot.is_none() { 0x4a3a30 } else { LINE }))
+                .bg(if on { fill(c) } else { rgb(PANEL2) }).flex().flex_col().items_center().justify_center()
+                .text_size(px(if k.label.chars().count() > 4 { if modal { 8.5 } else { 10. } } else if modal { 11. } else { 12. })).text_color(rgb(if on { text } else { MUTED })).cursor_pointer()
+                .when(selected, |d| d.border_2())
+                .child(k.label);
+            if modal {
+                if let (Some(s), false) = (slot, k.label.is_empty()) { e = e.child(div().text_size(px(8.)).opacity(0.7).child(format!("{s}"))); }
+                e = e.on_click(cx.listener(move |t, _, _, cx| { t.sel = Some(id); if let Some(&s) = t.map.get(id) { t.slot = s; if t.test { t.push(); } } cx.notify(); }));
+            } else {
+                e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, false); cx.notify(); }))
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, true); cx.notify(); }))
+                    .on_mouse_move(cx.listener(move |t, ev: &MouseMoveEvent, _, cx| {
+                        match ev.pressed_button { Some(MouseButton::Left) => t.paint(id, false), Some(MouseButton::Right) => t.paint(id, true), _ => return }
+                        cx.notify();
+                    }));
+            }
+            d = d.child(e);
+            if k.join == 1 { // unteren Rand des ueberstehenden Teils der L-Taste nachziehen
+                if let Some(b) = lay.keys.iter().find(|b| b.id == id && b.join == 2) {
+                    d = d.child(div().absolute().left(px(k.x * u + 5.)).top(px((k.y + k.h) * u - 1.)).w(px((b.x - k.x) * u - 5.)).h(px(1.))
+                        .bg(rgb(if selected { ACCENT } else if slot.is_none() { 0x4a3a30 } else { LINE })));
+                }
+            }
+        }
+        d
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> Div {
+        let ok = self.kb.is_some() || self.mouse.is_some();
+        let names: Vec<String> = [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten().map(|k| k.name.clone()).collect();
+        let label = if names.is_empty() { "Kein Gerät".to_string() } else { names.join(" + ") };
+        div().flex().items_center().justify_between().px_5().py_3().border_b_1().border_color(rgb(LINE))
+            .child(div().flex().items_center().gap_3()
+                .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child("RGB Studio"))
+                .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Per-Key-LEDs")))
+            .child(div().flex().items_center().gap_3()
+                .child(div().flex().items_center().gap_1()
+                    .child(div().size(px(8.)).rounded_full().bg(rgb(if ok { OK } else { WARN })))
+                    .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(if ok { "USB verbunden" } else { "USB getrennt" })))
+                .child(self.btn("menu", &format!("{label}  ▾"), false).on_click(cx.listener(|t, _, _, cx| { t.menu = !t.menu; cx.notify(); })))
+                .child(self.btn("scan", "Scannen", true).on_click(cx.listener(|t, _, _, cx| { t.connect(); t.menu = false; cx.notify(); }))))
+    }
+
+    fn update_banner(&self, cx: &mut Context<Self>) -> Div {
+        let (text, ready) = match &self.upd_seen {
+            updater::State::Downloading(v) => (format!("Update {v} wird geladen …"), false),
+            updater::State::Ready(v, _) => (format!("Update {v} ist bereit (aktuell {})", updater::VERSION), true),
+            _ => return div(),
+        };
+        div().flex().items_center().justify_between().px_5().py_2().bg(rgb(0x14233f)).border_b_1().border_color(rgb(LINE))
+            .child(div().text_size(px(13.)).child(text))
+            .when(ready, |d| d.child(self.btn("upd", "Jetzt neu starten & aktualisieren", true).on_click(cx.listener(|t, _, _, cx| t.install_update(cx)))))
+    }
+
+    fn menu_panel(&self, cx: &mut Context<Self>) -> Div {
+        let mut list = div().absolute().top(px(54.)).right(px(20.)).w(px(430.)).p_1().rounded_lg().bg(rgb(PANEL)).border_1()
+            .border_color(rgb(LINE)).shadow_lg().flex().flex_col().occlude();
+        let active: Vec<String> = [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten().map(|k| k.name.clone()).collect();
+        for (i, c) in self.cands.iter().enumerate() {
+            let on = active.contains(&c.name);
+            let usable = c.model.is_some();
+            let note = if !usable { "  (antwortet nicht)" } else if !c.strict { "  (abweichende Firmware)" } else { "" };
+            let kind = if c.proto == Proto::Mouse { "Maus" } else { "Tastatur" };
+            list = list.child(div().id(("dev", i)).flex().items_center().gap_2().px_3().py_2().rounded_md().text_size(px(13.))
+                .text_color(rgb(if usable { TEXT } else { MUTED })).when(usable, |d| d.cursor_pointer().hover(|s| s.bg(rgb(PANEL2))))
+                .child(div().w(px(16.)).text_color(rgb(OK)).child(if on { "✓" } else { "" }))
+                .child(div().flex_1().child(format!("{}{note}", c.name)))
+                .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(kind))
+                .on_click(cx.listener(move |t, _, _, cx| { if t.cands[i].model.is_some() { t.open(i); t.menu = false; cx.notify(); } })));
+        }
+        for o in &self.others {
+            list = list.child(div().px_3().py_2().text_size(px(13.)).text_color(rgb(MUTED)).child(format!("{o}  (nicht unterstützt)")));
+        }
+        list.child(div().h(px(1.)).my_1().bg(rgb(LINE)))
+            .child(div().id("recheck").px_3().py_2().rounded_md().text_size(px(13.)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))
+                .child(format!("Nach Updates suchen (v{})", updater::VERSION))
+                .on_click(cx.listener(|t, _, _, cx| { t.menu = false; t.status = "Suche nach Updates …".into(); updater::start(&t.upd); cx.notify(); })))
+            .child(div().id("rescan").px_3().py_2().rounded_md().text_size(px(13.)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2))).child("Neu suchen")
+                .on_click(cx.listener(|t, _, _, cx| { t.connect(); t.menu = false; cx.notify(); })))
+    }
+
+    fn controls(&self, cx: &mut Context<Self>) -> Div {
+        let mut sw = div().flex().flex_wrap().gap_1().w(px(330.));
+        for (i, p) in PALETTE.iter().enumerate() {
+            let c = *p;
+            sw = sw.child(div().id(("sw", i)).size(px(26.)).rounded_md().bg(rgb(c)).border_1()
+                .border_color(rgb(if hex(c) == self.cur { 0xffffff } else { LINE })).cursor_pointer()
+                .on_click(cx.listener(move |t, _, _, cx| { t.cur = hex(c); cx.notify(); })));
+        }
+        let ch = |name: &'static str, idx: usize, cx: &mut Context<Self>| {
+            let v = self.cur[idx];
+            div().flex().items_center().gap_2().text_size(px(12.)).text_color(rgb(MUTED))
+                .child(div().w(px(14.)).child(name))
+                .child(self.btn(["rm", "gm", "bm"][idx], "−", false).on_click(cx.listener(move |t, _, _, cx| { t.cur[idx] = t.cur[idx].saturating_sub(16); cx.notify(); })))
+                .child(div().w(px(110.)).h(px(8.)).rounded_full().bg(rgb(LINE)).child(div().h_full().rounded_full().w(px(110. * v as f32 / 255.)).bg(rgb(ACCENT))))
+                .child(self.btn(["rp", "gp", "bp"][idx], "+", false).on_click(cx.listener(move |t, _, _, cx| { t.cur[idx] = t.cur[idx].saturating_add(16); cx.notify(); })))
+                .child(div().w(px(28.)).child(format!("{v}")))
+        };
+        div().flex().items_start().justify_between().gap_6().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
+            .child(div().flex().items_center().gap_4()
+                .child(div().size(px(54.)).rounded_lg().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
+                .child(sw)
+                .child(div().flex().flex_col().gap_1().child(ch("R", 0, cx)).child(ch("G", 1, cx)).child(ch("B", 2, cx))))
+            .child(div().flex().flex_col().gap_2().items_end()
+                .child(div().flex().gap_2()
+                    .child(self.btn("fillall", "Alle färben", false).on_click(cx.listener(|t, _, _, cx| { t.rainbow = None; let c = t.cur; for v in t.colors.iter_mut() { *v = c; } t.mcolors = [c; 2]; t.push(); cx.notify(); })))
+                    .child(self.btn("clear", "Alle aus", false).on_click(cx.listener(|t, _, _, cx| { t.rainbow = None; t.colors = vec![[0; 3]; NLED]; t.mcolors = [[0; 3]; 2]; t.push(); cx.notify(); })))
+                    .child(self.btn("rb", if self.rainbow.is_some() { "Regenbogen aus" } else { "Regenbogen" }, self.rainbow.is_some())
+                        .on_click(cx.listener(|t, _, _, cx| { t.rainbow = if t.rainbow.is_some() { None } else { Some(0.) }; t.push(); cx.notify(); }))))
+                .child(div().flex().gap_2()
+                    .child(self.btn("save", "Profil speichern", false).on_click(cx.listener(|t, _, _, cx| {
+                        let v: Vec<String> = t.colors.iter().map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
+                        t.status = match std::fs::write(t.file("profil"), serde_json::to_string(&v).unwrap()) { Ok(_) => format!("Gespeichert: {}", t.file("profil")), Err(e) => format!("Fehler: {e}") };
+                        cx.notify(); })))
+                    .child(self.btn("load", "Laden", false).on_click(cx.listener(|t, _, _, cx| {
+                        let l: Option<Vec<String>> = std::fs::read_to_string(t.file("profil")).ok().and_then(|s| serde_json::from_str(&s).ok());
+                        match l { Some(l) => { for (i, h) in l.iter().enumerate().take(NLED) { if let Ok(v) = u32::from_str_radix(h.trim_start_matches('#'), 16) { t.colors[i] = hex(v); } } t.rainbow = None; t.push(); t.status = "Profil geladen".into(); }
+                            None => t.status = "Kein Profil gefunden".into() }
+                        cx.notify(); })))
+                    .child(self.btn("check", "LED-Positionen prüfen", true).on_click(cx.listener(|t, _, _, cx| { t.modal = true; t.sel = None; cx.notify(); })))))
+    }
+
+    fn mouse_card(&self, cx: &mut Context<Self>) -> Div {
+        let zone = |id: &'static str, name: &'static str, i: usize, cx: &mut Context<Self>| {
+            let c = self.mcolors[i];
+            div().id(id).flex().flex_col().items_center().gap_1().cursor_pointer()
+                .child(div().size(px(46.)).rounded_full().bg(fill(c)).border_2().border_color(rgb(LINE)))
+                .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(name))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.mcolors[i] = t.cur; t.push(); cx.notify(); }))
+                .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.mcolors[i] = [0; 3]; t.push(); cx.notify(); }))
+        };
+        let body = if self.mouse.is_some() {
+            div().flex().flex_col().gap_3().items_center()
+                .child(div().flex().gap_6().child(zone("z0", "Mausrad", 0, cx)).child(zone("z1", "Logo", 1, cx)))
+                .child(self.btn("mboth", "Beide färben", false).on_click(cx.listener(|t, _, _, cx| { t.mcolors = [t.cur; 2]; t.push(); cx.notify(); })))
+        } else { div().text_size(px(12.)).text_color(rgb(MUTED)).child("Keine Maus verbunden") };
+        div().flex().flex_col().gap_3().p_4().w(px(230.)).rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
+            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(self.mouse.as_ref().map_or("Maus".to_string(), |m| m.name.clone())))
+            .child(body)
+    }
+
+    fn modal_panel(&self, cx: &mut Context<Self>) -> Div {
+        let n = self.kb.as_ref().map_or(NLED, |k| k.nled);
+        let sel_label = self.sel.and_then(|id| self.layout.keys.iter().find(|k| k.id == id)).map_or("–", |k| k.label);
+        let progress = self.auto.map(|(s, _)| format!("Auto-Scan: LED {} von {n} leuchtet – drücke diese Taste (3 s warten = überspringen)", s + 1));
+        let panel = div().w(px(self.layout.w * UM + 60.)).min_w(px(640.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
+            .flex().flex_col().gap_4().occlude()
+            .child(div().flex().justify_between().items_center()
+                .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).child("LED-Positionen prüfen"))
+                .child(self.btn("mclose", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.modal = false; t.test = false; t.auto = None; t.push(); cx.notify(); }))))
+            .child(div().text_size(px(13.)).text_color(rgb(MUTED)).child("Taste im Diagramm wählen, dann einen LED-Slot testen. Leuchtet die falsche Taste, Slot ändern und zuweisen. Oder „Auto-Scan“: die leuchtende Taste einfach drücken."))
+            .child(div().p_4().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.keyboard(cx, UM, true)))
+            .child(div().flex().items_center().justify_between()
+                .child(div().text_size(px(13.)).child(format!("Gewählte Taste: {sel_label}")))
+                .child(div().flex().items_center().gap_2()
+                    .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("LED-Slot"))
+                    .child(div().w(px(64.)).py_1().rounded_md().border_1().border_color(rgb(LINE)).bg(rgb(BG)).text_center().child(format!("{}", self.slot)))
+                    .child(self.btn("sprev", "Vorheriger Slot", false).on_click(cx.listener(move |t, _, _, cx| { t.slot = (t.slot + n - 1) % n; t.push(); cx.notify(); })))
+                    .child(self.btn("snext", "Nächster Slot", false).on_click(cx.listener(move |t, _, _, cx| { t.slot = (t.slot + 1) % n; t.push(); cx.notify(); })))
+                    .child(self.btn("stest", if self.test { "Test aus" } else { "LED testen" }, true).on_click(cx.listener(|t, _, _, cx| { t.test = !t.test; t.push(); cx.notify(); })))
+                    .child(self.btn("sassign", "Taste zuweisen", false).on_click(cx.listener(|t, _, _, cx| {
+                        if let Some(id) = t.sel { let s = t.slot; t.assign(id, s); t.status = format!("{id} → Slot {s}"); t.push(); } cx.notify(); })))))
+            .child(div().text_size(px(12.)).text_color(rgb(if progress.is_some() { OK } else { MUTED }))
+                .child(progress.unwrap_or_else(|| "„LED testen“ klicken, wenn du auf die Tastatur schaust. Manche Slots haben keine physische LED.".into())))
+            .child(div().flex().justify_end().gap_2()
+                .child(self.btn("sdef", "Standard-Zuordnung", false).on_click(cx.listener(|t, _, _, cx| {
+                    t.map = layout::defaults(t.proto).into_iter().collect(); t.push(); cx.notify(); })))
+                .child(self.btn("sauto", if self.auto.is_some() { "Auto-Scan stoppen" } else { "Auto-Scan" }, false).on_click(cx.listener(|t, _, window, cx| {
+                    if t.auto.is_some() { t.auto = None; } else { t.test = false; t.auto = Some((0, Instant::now())); t.slot = 0; window.focus(&t.focus, cx); }
+                    t.push(); cx.notify(); })))
+                .child(self.btn("sclose", "Schließen / Test beenden", false).on_click(cx.listener(|t, _, _, cx| { t.modal = false; t.test = false; t.auto = None; t.push(); cx.notify(); })))
+                .child(self.btn("ssave", "Zuordnung speichern", true).on_click(cx.listener(|t, _, _, cx| { t.save_map(); cx.notify(); }))));
+        div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)
+    }
+}
+
+impl Render for Studio {
+    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let unmapped = self.layout.keys.iter().filter(|k| !k.label.is_empty() && !self.map.contains_key(k.id)).count();
+        div().id("root").size_full().relative().bg(rgb(BG)).text_color(rgb(TEXT)).flex().flex_col()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|t, ev: &KeyDownEvent, _, cx| t.on_key(ev, cx)))
+            .on_modifiers_changed(cx.listener(|t, ev: &ModifiersChangedEvent, _, cx| t.on_mods(ev, cx)))
+            .child(self.header(cx))
+            .child(self.update_banner(cx))
+            .child(div().flex_1().flex().flex_col().gap_4().p_5()
+                .child(div().flex().gap_4().items_start()
+                    .child(div().flex().flex_col().gap_3().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
+                        .child(div().flex().justify_between().items_center()
+                            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(self.kb.as_ref().map_or("Tastatur".to_string(), |k| k.name.clone())))
+                            .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("Linksklick/Ziehen = färben · Rechtsklick = aus{}", if unmapped > 0 { format!(" · {unmapped} Tasten ohne LED-Slot") } else { String::new() }))))
+                        .child(self.keyboard(cx, U, false)))
+                    .child(self.mouse_card(cx)))
+                .child(self.controls(cx)))
+            .child(div().px_5().py_2().border_t_1().border_color(rgb(LINE)).text_size(px(12.)).text_color(rgb(MUTED)).child(self.status.clone()))
+            .when(self.menu, |d| d.child(self.menu_panel(cx)))
+            .when(self.modal, |d| d.child(self.modal_panel(cx)))
+    }
+}
+
+fn main() {
+    gpui_platform::application().run(|cx: &mut App| {
+        let bounds = Bounds::centered(None, size(px(1300.), px(660.)), cx);
+        cx.open_window(
+            WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions { title: Some("RGB Studio".into()), ..Default::default() }), ..Default::default() },
+            |window, cx| { let v = cx.new(|cx| Studio::new(cx)); let f = v.read(cx).focus.clone(); window.focus(&f, cx); v },
+        ).detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}

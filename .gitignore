@@ -1,0 +1,7 @@
+target/
+scan.txt
+map_*.json
+profil_*.json
+*.old
+*.old*.exe
+*.new

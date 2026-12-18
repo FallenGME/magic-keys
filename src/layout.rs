@@ -49,10 +49,15 @@ capslock:Caps:1.75 a s d f g h j k l ;:; ':' #:# ~enter::1.25 _:0.25 _:3 _:0.25 
 lshift:Shift:1.25 \\:\\ z x c v b n m ,:, .:. /:/ rshift:Shift:2.75 _:0.25 _:1 up:↑ _:1 _:0.25 n1:1 n2:2 n3:3 nenter:Enter:1:2
 lctrl:Strg:1.25 lwin:Win:1.25 lalt:Alt:1.25 space:Space:6.25 ralt:AltGr:1.25 fn:Fn:1.25 menu:Menü:1.25 rctrl:Strg:1.25 _:0.25 left:← down:↓ right:→ _:0.25 n0:0:2 n.:,";
 
+/// ISY: Entf und < | > funktionieren, waren aber nicht hinterlegt. Fest eingetragen (Sinowealth-Matrix: Spalte*6+Zeile,
+/// Entf = TKL-Entf-Platz 86 wie Pos1/Bild auf den TKL-Plaetzen 91/97/98; ISO-< = erster freier Platz der Shift-Reihe 70).
+/// Gilt auch, wenn eine alte gespeicherte Zuordnung diese Tasten noch als "ohne LED" fuehrt.
+pub const FORCED: &[(&str, usize)] = &[("delete", 86), ("<", 70)];
+
 /// Standard-Slots. ISY: "id=slot"; Razer: "id=zeile,spalte" (Vermutung aus der Razer-Matrix, im LED-Check pruefen)
 const ISY_DEF: &str = "escape=0 f1=12 f2=18 f3=24 f4=30 f5=36 f6=42 f7=48 f8=54 f9=60 f10=66 f11=72 f12=78 ^=1 1=7 2=13 3=19 4=25 5=31 6=37 7=43 8=49 9=55 0=61 ß=67 ´=73 backspace=79 home=91 \
 tab=2 q=8 w=14 e=20 r=26 t=32 z=38 u=44 i=50 o=56 p=62 ü=68 +=74 enter=81 pageup=97 capslock=3 a=9 s=15 d=21 f=27 g=33 h=39 j=45 k=51 l=57 ö=63 ä=69 #=75 pagedown=98 \
-lshift=4 y=10 x=16 c=22 v=28 b=34 n=40 m=46 ,=52 .=58 -=64 rshift=82 up=94 lctrl=5 lwin=11 lalt=17 space=35 ralt=53 fn=59 left=89 down=95 right=101";
+lshift=4 <=70 y=10 x=16 c=22 v=28 b=34 n=40 m=46 ,=52 .=58 -=64 rshift=82 up=94 lctrl=5 lwin=11 lalt=17 space=35 ralt=53 fn=59 left=89 down=95 right=101 delete=86";
 
 const RAZER_DEF: &str = "escape=0,1 f1=0,3 f2=0,4 f3=0,5 f4=0,6 f5=0,7 f6=0,8 f7=0,9 f8=0,10 f9=0,11 f10=0,12 f11=0,13 f12=0,14 printscreen=0,15 scrolllock=0,16 pause=0,17 mprev=0,18 mplay=0,19 mnext=0,20 mmute=0,21 \
 ^=1,1 1=1,2 2=1,3 3=1,4 4=1,5 5=1,6 6=1,7 7=1,8 8=1,9 9=1,10 0=1,11 ß=1,12 ´=1,13 backspace=1,14 insert=1,15 home=1,16 pageup=1,17 numlock=1,18 n/=1,19 n*=1,20 n-=1,21 \

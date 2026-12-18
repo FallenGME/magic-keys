@@ -261,6 +261,13 @@ impl Studio {
                 match o.get(k.id).and_then(|v| v.as_i64()) { Some(v) if v >= 0 => { self.map.insert(k.id, v as usize); } Some(_) => { self.map.remove(k.id); } None => {} }
             }
         }
+        if !p.full_layout() { // ISY: fest hinterlegte Tasten, falls noch ohne LED und der Platz frei ist
+            for &(id, s) in layout::FORCED {
+                if let Some(k) = self.layout.keys.iter().find(|k| k.id == id) {
+                    if !self.map.contains_key(k.id) && !self.map.values().any(|&v| v == s) { self.map.insert(k.id, s); }
+                }
+            }
+        }
     }
 
     fn connect(&mut self) {

@@ -80,6 +80,8 @@ impl Studio {
         let all_ids: Vec<String> = self.layout.keys.iter().filter(|k| k.join != 2 && !k.label.is_empty()).map(|k| k.id.to_string()).collect();
         let s = width / ph.w;
         let white = ph.model == Model::WhiteIsy;
+        // Schrift waechst/schrumpft mit der Tastatur (Bezug: Groesse im Beleuchtung-Tab)
+        let fs = width / crate::pages::kb_width(ph, 300.);
         let g = if white { 115.2 / 56.3 } else { 1.0 }; // Foto-Pixel pro Ornata-Pixel
         let (pad, side, top, bot, rad) = (1.5 * g, 4.5 * g, 2.5 * g, 7. * g, 6. * g);
         // unbeleuchtete Kappen: Farbe des jeweiligen Geraets
@@ -110,7 +112,7 @@ impl Studio {
                 .child(div().absolute().left(px_(side)).right(px_(side)).top(px_(face_top)).bottom(px_(face_bot)).rounded(px_(rad - 1.))
                     .when(k.join == 1, |d| d.rounded_br_none()).when(k.join == 2, |d| d.rounded_t_none())
                     .bg(linear_gradient(180., linear_color_stop(hi, 0.), linear_color_stop(lo, 1.)))
-                    .when(k.join != 2, |f| f.child(self.legend(k, on, c, white))));
+                    .when(k.join != 2, |f| f.child(self.legend(k, on, c, white, fs))));
             match mode {
                 KbMode::Keys => {
                     let sel = self.ksel.as_deref() == Some(id);
@@ -167,7 +169,7 @@ impl Studio {
 
     /// Beschriftung einer Taste: was sie gerade ausloest (Umbelegung, Kombination, Makro, aus) oder ihr normales Zeichen.
     /// Bei Umbelegung steht das Original klein in der Ecke.
-    fn legend(&self, k: &layout::Key, on: bool, c: Rgb, white: bool) -> Div {
+    fn legend(&self, k: &layout::Key, on: bool, c: Rgb, white: bool, fs: f32) -> Div {
         let bound = self.remaps.iter().find(|(x, _)| x == k.id).map(|(_, a)| match a {
             store::Action::Disable => "–".to_string(),
             store::Action::Remap(t) => self.key_label(t),
@@ -179,14 +181,14 @@ impl Studio {
         let col = rgb(col_u);
         // Medientasten: Symbole statt Emoji-Zeichen
         if let (Some(ic), None) = (key_icon(k.id), &bound) {
-            return div().absolute().inset_0().flex().items_center().justify_center().child(icon(ic, if white { 16. } else { 13. }, col_u));
+            return div().absolute().inset_0().flex().items_center().justify_center().child(icon(ic, if white { 16. } else { 13. } * fs, col_u));
         }
         let n = text.chars().count();
         let size = if white { 14. } else { 12. } - if n > 5 { 4. } else if n > 3 { 2.5 } else { 0. };
-        let mut d = div().absolute().inset_0().flex().items_center().justify_center().overflow_hidden().text_color(col).text_size(sp(size))
+        let mut d = div().absolute().inset_0().flex().items_center().justify_center().overflow_hidden().text_color(col).text_size(sp(size * fs))
             .when(bound.is_some(), |d| d.font_weight(FontWeight::SEMIBOLD)).child(text);
         if bound.is_some() {
-            d = d.child(div().absolute().left(sp(3.)).top(sp(1.)).text_size(sp(if white { 9. } else { 8. })).opacity(0.65).child(k.label));
+            d = d.child(div().absolute().left(sp(3. * fs)).top(sp(fs)).text_size(sp(if white { 9. } else { 8. } * fs)).opacity(0.65).child(k.label));
         }
         d
     }

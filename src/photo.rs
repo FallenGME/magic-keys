@@ -20,7 +20,7 @@ static WHITE: OnceLock<Arc<Image>> = OnceLock::new();
 pub fn for_device(name: &str, proto: Proto) -> Option<Photo> {
     match proto {
         Proto::Razer if name.contains("Ornata") => Some(Photo { model: Model::Ornata, w: 1358., h: 456., img: None }),
-        Proto::Sino => Some(Photo { model: Model::WhiteIsy, w: 1449., h: 634., img: Some(load(&WHITE, include_bytes!("../assets/photos/white.png"))) }),
+        Proto::Sino => Some(Photo { model: Model::WhiteIsy, w: 1952., h: 830., img: Some(load(&WHITE, include_bytes!("../assets/photos/white.png"))) }),
         _ => None,
     }
 }
@@ -45,9 +45,10 @@ pub fn rect(model: Model, k: &layout::Key) -> Option<(f32, f32, f32, f32)> {
             Some((x, 46. + p * k.y, p * k.w - 6., p * k.h - 6.))
         }
         Model::WhiteIsy => {
-            // AltGr und Fn sind auf der echten Tastatur 1,25 breit (das LED-Raster fuehrt sie als 1,0)
-            let (x, w) = match k.id { "ralt" => (10., 1.25), "fn" => (11.25, 1.25), _ => (k.x, k.w) };
-            Some((44. + 84.9 * x, 58. + 84.9 * k.y, 84.9 * w - 6., 84.9 * k.h - 6.))
+            // Raster 115,2 px; die F-Reihe sitzt etwas tiefer als das Raster es ergaebe
+            let p = 115.2;
+            let top = if k.y == 0.0 { 52. } else { 203. + p * (k.y - 1.4) };
+            Some((52. + p * k.x, top, p * k.w - 6., p * k.h - 8.))
         }
     }
 }
@@ -58,7 +59,7 @@ impl Studio {
     pub fn photo_keyboard(&self, cx: &mut Context<Self>, ph: &Photo, width: f32) -> Div {
         let s = width / ph.w;
         let white = ph.model == Model::WhiteIsy;
-        let g = if white { 84.9 / 56.3 } else { 1.0 }; // Foto-Pixel pro Ornata-Pixel
+        let g = if white { 115.2 / 56.3 } else { 1.0 }; // Foto-Pixel pro Ornata-Pixel
         let (pad, side, top, bot, rad) = (1.5 * g, 4.5 * g, 2.5 * g, 7. * g, 6. * g);
         // unbeleuchtete Kappen: Farbe des jeweiligen Geraets
         let (off_skirt, off_hi, off_lo) = if white { (0xc4c4ca, 0xf6f6f8, 0xe4e4e8) } else { (0x111113, 0x2c2c30, 0x1f1f22) };
@@ -75,7 +76,7 @@ impl Studio {
             let (x, mut y, w, mut h) = (x - pad, y - pad, w + 2. * pad, h + 2. * pad);
             // unterer Teil einer L-Taste (ISO-Enter): nach oben verlaengern, damit er mit dem oberen Teil verschmilzt
             // Kappe (Rand) reicht bis an den oberen Teil heran, die Oberflaeche ueberlappt dessen unteren Rand -> eine Taste
-            let (face_top, face_bot) = if k.join == 2 { let ext = 6. - 2. * pad; y -= ext; h += ext; (-(bot + 1.), bot) } else { (top, bot) };
+            let (face_top, face_bot) = if k.join == 2 { let ext = if white { 8. } else { 6. } - 2. * pad; y -= ext; h += ext; (-(bot + 1.), bot) } else { (top, bot) };
             let id = k.id;
             let c = self.key_color(id);
             let on = c != [0, 0, 0];

@@ -205,6 +205,11 @@ impl Studio {
         if std::env::args().any(|a| a == "page1") { s.page = 1; }
         if std::env::args().any(|a| a == "page2") { s.page = 2; }
         if std::env::args().any(|a| a == "sect1") { s.sect = 1; }
+        if std::env::args().any(|a| a == "isy") { // Debug: ISY-Ansicht ohne angeschlossene ISY (sendet nichts), mit Regenbogen links
+            s.kb = None; s.set_proto(Proto::Sino); s.page = 1; DEBUG_ISY.store(true, std::sync::atomic::Ordering::Relaxed);
+            let ks: Vec<_> = s.layout.keys.iter().filter_map(|k| s.map.get(k.id).map(|&sl| (sl, k.x))).collect();
+            for (sl, x) in ks { if x < 9. { s.colors[sl] = hsv(x / 9.); } }
+        }
         if std::env::args().any(|a| a == "profiles") { s.pmodal = true; s.apps = appwatch::running(); }
         if std::env::args().any(|a| a == "keysedit") { s.kmodal = true; }
         if std::env::args().any(|a| a == "effects") { s.emodal = true; }
@@ -783,7 +788,7 @@ impl Render for Studio {
             .child(self.header(cx))
             .child(self.update_banner(cx))
             .child(match (self.page, self.kb.is_some(), self.mouse.is_some()) {
-                (1, true, _) => self.device_page(cx, false),
+                (1, k, _) if k || DEBUG_ISY.load(std::sync::atomic::Ordering::Relaxed) => self.device_page(cx, false),
                 (2, _, true) => self.device_page(cx, true),
                 _ => self.home(cx),
             })
@@ -816,6 +821,7 @@ impl AssetSource for Assets {
     fn list(&self, _path: &str) -> Result<Vec<SharedString>> { Ok(vec![]) }
 }
 
+pub(crate) static DEBUG_ISY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Symbol fuer Tasten, deren Zeichen ein Emoji waere (Medien/Lautstaerke).
 pub(crate) fn key_icon(id: &str) -> Option<&'static str> {
     match id { "mprev" => Some("icons/media-prev.svg"), "mplay" => Some("icons/media-play.svg"), "mnext" => Some("icons/media-next.svg"), "mmute" => Some("icons/media-mute.svg"), _ => None }

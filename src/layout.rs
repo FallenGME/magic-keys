@@ -23,7 +23,7 @@ escape:Esc _:0.25 f1:F1 f2:F2 f3:F3 f4:F4 _:0.25 f5:F5 f6:F6 f7:F7 f8:F8 _:0.25 
 tab:Tab:1.5 q w e r t z u i o p ü + enter:Enter:1.5 pageup:Bild↑
 capslock:Caps:1.75 a s d f g h j k l ö ä # ~enter::1.25 pagedown:Bild↓
 lshift:Shift:1.25 <:< y x c v b n m ,:, .:. -:- rshift:Shift:1.75 up:↑
-lctrl:Strg:1.25 lwin:Win:1.25 lalt:Alt:1.25 space:Space:6.25 ralt:AltGr fn:Fn _:1 left:← down:↓ right:→";
+lctrl:Strg:1.25 lwin:Win:1.25 lalt:Alt:1.25 space:Space:6.25 ralt:AltGr:1.25 fn:Fn:1.25 _:0.5 left:← down:↓ right:→";
 
 const RAZER: &str = "\
 escape:Esc _:1 f1:F1 f2:F2 f3:F3 f4:F4 f5:F5 f6:F6 f7:F7 f8:F8 f9:F9 f10:F10 f11:F11 f12:F12 _:0.25 printscreen:Druck scrolllock:Rollen pause:Pause _:0.25 mprev:⏮ mplay:⏯ mnext:⏭ mmute:🔇

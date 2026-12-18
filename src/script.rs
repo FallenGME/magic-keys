@@ -160,7 +160,8 @@ mod tests {
     #[test]
     fn beispiele_laufen() {
         for (n, src) in [("klick", include_str!("../scripts/01_klick_welle.lua")), ("reaktiv", include_str!("../scripts/02_reaktiv.lua")),
-                         ("regenbogen", include_str!("../scripts/03_regenbogen_welle.lua")), ("atmen", include_str!("../scripts/04_atmen.lua"))] {
+                         ("regenbogen", include_str!("../scripts/03_regenbogen_welle.lua")), ("atmen", include_str!("../scripts/04_atmen.lua")),
+                         ("deutschland", include_str!("../scripts/05_deutschland.lua"))] {
             let s = load(src).unwrap_or_else(|e| panic!("{n}: {e}"));
             s.call("on_start", ()).unwrap();
             s.call("on_key_down", "a").unwrap();

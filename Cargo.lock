@@ -3945,7 +3945,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-studio"
-version = "0.1.2"
+version = "0.2.1"
 dependencies = [
  "gpui",
  "gpui_platform",

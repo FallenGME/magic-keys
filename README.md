@@ -22,7 +22,7 @@ Alternativ geht auch die portable `rgb-studio.exe`.
 
 ## Lua-Skripte
 Unter **Skripte** (oder in `%APPDATA%\RGB Studio\scripts`) liegen Lua-Skripte, die Tasten programmatisch färben und auf Tastendrücke
-reagieren, z. B. Klick-Wellen. Beim ersten Start werden vier Beispiele angelegt (eigene Änderungen werden nie überschrieben).
+reagieren, z. B. Klick-Wellen. Beim ersten Start werden Beispiele angelegt (u. a. Klick-Welle und eine Deutschland-Flagge) (eigene Änderungen werden nie überschrieben).
 Speichern im Editor lädt ein laufendes Skript automatisch neu. Fehler stoppen das Skript und erscheinen im Dialog.
 
 ```lua

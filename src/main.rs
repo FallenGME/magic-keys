@@ -36,11 +36,12 @@ fn data_path(name: &str) -> String {
     dir.join(name).to_string_lossy().into_owned()
 }
 
-const EXAMPLES: [(&str, &str); 4] = [
+const EXAMPLES: [(&str, &str); 5] = [
     ("01_klick_welle.lua", include_str!("../scripts/01_klick_welle.lua")),
     ("02_reaktiv.lua", include_str!("../scripts/02_reaktiv.lua")),
     ("03_regenbogen_welle.lua", include_str!("../scripts/03_regenbogen_welle.lua")),
     ("04_atmen.lua", include_str!("../scripts/04_atmen.lua")),
+    ("05_deutschland.lua", include_str!("../scripts/05_deutschland.lua")),
 ];
 
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
@@ -490,7 +491,7 @@ impl Studio {
 
     fn mouse_card(&self, cx: &mut Context<Self>) -> Div {
         let zone = |id: &'static str, name: &'static str, i: usize, cx: &mut Context<Self>| {
-            let c = self.mcolors[i];
+            let c = self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse)[i];
             div().id(id).flex().flex_col().items_center().gap_1().cursor_pointer()
                 .child(div().size(px(46.)).rounded_full().bg(fill(c)).border_2().border_color(rgb(LINE)))
                 .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(name))

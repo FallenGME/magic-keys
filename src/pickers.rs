@@ -23,8 +23,8 @@ impl Studio {
         let active = self.fid == Some(id);
         let shown = if active { format!("{}▏", self.ftext) } else if value.is_empty() { placeholder.to_string() } else { value.to_string() };
         let v = value.to_string();
-        div().id(id).w(px(w)).px_2().py_1().rounded_md().border_1().border_color(rgb(if active { ACCENT } else { LINE })).bg(rgb(BG))
-            .text_size(px(13.)).text_color(rgb(if value.is_empty() && !active { MUTED } else { TEXT })).cursor_pointer().overflow_hidden().child(shown)
+        div().id(id).w(sp(w)).px_2().py_1().rounded_md().border_1().border_color(rgb(if active { ACCENT } else { LINE })).bg(rgb(BG))
+            .text_size(sp(13.)).text_color(rgb(if value.is_empty() && !active { MUTED } else { TEXT })).cursor_pointer().overflow_hidden().child(shown)
             .on_click(cx.listener(move |t, _, window, cx| { t.fid = Some(id); t.ftext = v.clone(); window.focus(&t.focus, cx); cx.notify(); }))
     }
 
@@ -65,7 +65,7 @@ impl Studio {
         let mut bar = div().flex();
         for i in 0..48usize {
             let hh = i as f32 / 48.;
-            bar = bar.child(div().id(("hue", i)).w(px(10.)).h(px(22.)).bg(fill(pickers::hsv_to_rgb(hh, 1., 1.))).cursor_pointer()
+            bar = bar.child(div().id(("hue", i)).w(sp(10.)).h(sp(22.)).bg(fill(pickers::hsv_to_rgb(hh, 1., 1.))).cursor_pointer()
                 .border_b_2().border_color(rgb(if (h * 48.) as usize == i { 0xffffff } else { PANEL }))
                 .on_click(cx.listener(move |t, _, _, cx| { t.hsv.0 = hh; t.cur = pickers::hsv_to_rgb(t.hsv.0, t.hsv.1, t.hsv.2); cx.notify(); })));
         }
@@ -75,21 +75,21 @@ impl Studio {
             let mut row = div().flex();
             for c in 0..24usize {
                 let sat = c as f32 / 23.;
-                row = row.child(div().id(("sv", r * 24 + c)).size(px(20.)).bg(fill(pickers::hsv_to_rgb(h, sat, v))).cursor_pointer()
+                row = row.child(div().id(("sv", r * 24 + c)).size(sp(20.)).bg(fill(pickers::hsv_to_rgb(h, sat, v))).cursor_pointer()
                     .on_click(cx.listener(move |t, _, _, cx| { t.hsv.1 = sat; t.hsv.2 = v; t.cur = pickers::hsv_to_rgb(t.hsv.0, sat, v); cx.notify(); })));
             }
             grid = grid.child(row);
         }
         let panel = div().p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
             .child(div().flex().justify_between().items_center()
-                .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).child("Farbwähler"))
+                .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Farbwähler"))
                 .child(self.btn("pcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.fid = None; cx.notify(); }))))
             .child(bar).child(grid)
             .child(div().flex().items_center().gap_3()
-                .child(div().size(px(40.)).rounded_md().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
-                .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("HEX"))
+                .child(div().size(sp(40.)).rounded_md().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
+                .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("HEX"))
                 .child(self.field(cx, "hex", &format!("#{}", pickers::hex_str(self.cur)), "#RRGGBB", 110.))
-                .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(format!("R {}  G {}  B {}", self.cur[0], self.cur[1], self.cur[2])))
+                .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(format!("R {}  G {}  B {}", self.cur[0], self.cur[1], self.cur[2])))
                 .child(div().flex_1())
                 .child(self.btn("pok", "Fertig", true).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.fid = None; cx.notify(); }))));
         div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)

@@ -50,7 +50,7 @@ impl Studio {
 
     fn key_diagram(&self, cx: &mut Context<Self>) -> Div {
         let lay = &self.layout;
-        let mut d = div().relative().w(px(lay.w * UK)).h(px(lay.h * UK));
+        let mut d = div().relative().w(sp(lay.w * UK)).h(sp(lay.h * UK));
         for (i, k) in lay.keys.iter().enumerate() {
             if k.join == 2 { continue; }
             let id = k.id;
@@ -58,12 +58,12 @@ impl Studio {
             let sel = self.ksel.as_deref() == Some(id);
             let pend = self.kpend.iter().any(|x| x == id);
             let supported = keys::vk_of(id).is_some();
-            d = d.child(div().id(("kk", i)).absolute().left(px(k.x * UK)).top(px(k.y * UK)).w(px(k.w * UK - 3.)).h(px(k.h * UK - 3.)).rounded(px(4.)).border_1()
+            d = d.child(div().id(("kk", i)).absolute().left(sp(k.x * UK)).top(sp(k.y * UK)).w(sp(k.w * UK - 3.)).h(sp(k.h * UK - 3.)).rounded(sp(4.)).border_1()
                 .border_color(rgb(if sel { ACCENT } else if pend { OK } else if remap.is_some() { WARN } else { LINE })).when(sel || pend, |d| d.border_2())
                 .bg(rgb(if remap.is_some() { 0x2a2018 } else { PANEL2 })).opacity(if supported { 1.0 } else { 0.5 })
-                .flex().flex_col().items_center().justify_center().text_size(px(if k.label.chars().count() > 3 { 8.5 } else { 10.5 })).text_color(rgb(if remap.is_some() { WARN } else { TEXT })).cursor_pointer()
+                .flex().flex_col().items_center().justify_center().text_size(sp(if k.label.chars().count() > 3 { 8.5 } else { 10.5 })).text_color(rgb(if remap.is_some() { WARN } else { TEXT })).cursor_pointer()
                 .child(k.label)
-                .when_some(remap, |d, a| d.child(div().text_size(px(7.5)).child(match a { Action::Disable => "aus".to_string(), Action::Remap(t) => format!("→{t}"), Action::Combo(_) => "Kombi".into(), Action::Macro(_) => "Makro".into() })))
+                .when_some(remap, |d, a| d.child(div().text_size(sp(7.5)).child(match a { Action::Disable => "aus".to_string(), Action::Remap(t) => format!("→{t}"), Action::Combo(_) => "Kombi".into(), Action::Macro(_) => "Makro".into() })))
                 .on_click(cx.listener(move |t, _, _, cx| { t.kclick(id); cx.notify(); })));
         }
         d
@@ -74,9 +74,9 @@ impl Studio {
         let sel_label = sel.as_deref().map(|id| self.layout.keys.iter().find(|k| k.id == id).map_or(id.to_string(), |k| k.label.to_string())).unwrap_or_else(|| "–".into());
         let cur_action = sel.as_deref().and_then(|id| self.remaps.iter().find(|(x, _)| x == id)).map(|(_, a)| action_text(a)).unwrap_or_else(|| "normal".into());
         let pend = self.kpend.join(" + ");
-        let mut right = div().flex().flex_col().gap_2().w(px(560.));
+        let mut right = div().flex().flex_col().gap_2().w(sp(560.));
         // --- gewaehlte Taste
-        right = right.child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(format!("Taste {sel_label}: {cur_action}")));
+        right = right.child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(format!("Taste {sel_label}: {cur_action}")));
         let s1 = sel.clone(); let s2 = sel.clone();
         right = right.child(div().flex().flex_wrap().gap_1()
             .child(self.btn("kreset", "Zurücksetzen", false).on_click(cx.listener(move |t, _, _, cx| { if let Some(k) = s1.clone() { t.set_remap(&k, None); } cx.notify(); })))
@@ -86,7 +86,7 @@ impl Studio {
             .child(self.btn("kcombo", if self.kmode == KMode::ComboPick { "Kombination: Tasten anklicken …" } else { "Tastenkombination …" }, self.kmode == KMode::ComboPick)
                 .on_click(cx.listener(|t, _, _, cx| { if t.ksel.is_some() { t.kmode = if t.kmode == KMode::ComboPick { KMode::None } else { KMode::ComboPick }; t.kpend.clear(); } cx.notify(); }))));
         if self.kmode == KMode::ComboPick {
-            right = right.child(div().flex().items_center().gap_2().text_size(px(12.))
+            right = right.child(div().flex().items_center().gap_2().text_size(sp(12.))
                 .child(div().text_color(rgb(MUTED)).child(format!("Kombination: {}", if pend.is_empty() { "(noch leer)".to_string() } else { pend.clone() })))
                 .child(self.btn("kcdone", "Fertig", true).on_click(cx.listener(|t, _, _, cx| {
                     if let (Some(k), true) = (t.ksel.clone(), !t.kpend.is_empty()) { let c = std::mem::take(&mut t.kpend); t.set_remap(&k, Some(Action::Combo(c))); }
@@ -95,16 +95,16 @@ impl Studio {
         }
         // Makro der Taste zuweisen
         if !self.macros.is_empty() {
-            let mut chips = div().flex().flex_wrap().gap_1().items_center().child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Makro auf diese Taste:"));
+            let mut chips = div().flex().flex_wrap().gap_1().items_center().child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Makro auf diese Taste:"));
             for (i, m) in self.macros.iter().enumerate() {
                 let (n, s) = (m.name.clone(), sel.clone());
                 chips = chips.child(self.btn(("kas", i), &m.name, false).on_click(cx.listener(move |t, _, _, cx| { if let Some(k) = s.clone() { t.set_remap(&k, Some(Action::Macro(n.clone()))); } cx.notify(); })));
             }
             right = right.child(chips);
         }
-        right = right.child(div().h(px(1.)).bg(rgb(LINE)).my_1());
+        right = right.child(div().h(sp(1.)).bg(rgb(LINE)).my_1());
         // --- Makros
-        let mut mrow = div().flex().flex_wrap().gap_1().items_center().child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).mr_2().child("Makros"));
+        let mut mrow = div().flex().flex_wrap().gap_1().items_center().child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).mr_2().child("Makros"));
         for (i, m) in self.macros.iter().enumerate() {
             mrow = mrow.child(self.btn(("msel", i), &m.name, self.msel == Some(i)).on_click(cx.listener(move |t, _, _, cx| { t.msel = Some(i); t.fid = None; t.kmode = KMode::None; t.kpend.clear(); cx.notify(); })));
         }
@@ -117,16 +117,16 @@ impl Studio {
             let mut steps = div().flex().flex_col().gap_1();
             for (si, s) in m.steps.iter().enumerate() {
                 let txt = match s { Step::Keys(k) => format!("Taste(n): {}", k.join(" + ")), Step::Delay(d) => format!("Pause {d} ms") };
-                steps = steps.child(div().flex().items_center().justify_between().px_2().py_1().rounded_md().bg(rgb(PANEL2)).border_1().border_color(rgb(LINE)).text_size(px(12.))
+                steps = steps.child(div().flex().items_center().justify_between().px_2().py_1().rounded_md().bg(rgb(PANEL2)).border_1().border_color(rgb(LINE)).text_size(sp(12.))
                     .child(div().child(format!("{}. {txt}", si + 1)))
                     .child(div().flex().gap_1()
                         .child(self.btn(("sup", si), "▲", false).on_click(cx.listener(move |t, _, _, cx| { if si > 0 { t.macros[mi].steps.swap(si, si - 1); t.rebuild_input(); t.save_active(); } cx.notify(); })))
                         .child(self.btn(("sdn", si), "▼", false).on_click(cx.listener(move |t, _, _, cx| { if si + 1 < t.macros[mi].steps.len() { t.macros[mi].steps.swap(si, si + 1); t.rebuild_input(); t.save_active(); } cx.notify(); })))
                         .child(self.btn(("sdel", si), "✕", false).on_click(cx.listener(move |t, _, _, cx| { t.macros[mi].steps.remove(si); t.rebuild_input(); t.save_active(); cx.notify(); })))));
             }
-            if m.steps.is_empty() { steps = steps.child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Noch keine Schritte. Unten Tasten aufnehmen oder eine Pause hinzufügen.")); }
+            if m.steps.is_empty() { steps = steps.child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Noch keine Schritte. Unten Tasten aufnehmen oder eine Pause hinzufügen.")); }
             right = right.child(div().flex().items_center().gap_2()
-                    .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Name"))
+                    .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Name"))
                     .child(self.field(cx, "mname", &m.name.clone(), "Makro-Name", 220.))
                     .child(self.btn("mtest", "Testen (startet in 3 s)", false).on_click(cx.listener(move |t, _, _, cx| {
                         let steps = t.macro_steps(&t.macros[mi]);
@@ -141,24 +141,24 @@ impl Studio {
                 .child(div().flex().items_center().gap_2().flex_wrap()
                     .child(self.btn("maddk", if self.kmode == KMode::MacroKey { "Tasten anklicken …" } else { "Taste/Kombination aufnehmen" }, self.kmode == KMode::MacroKey)
                         .on_click(cx.listener(|t, _, _, cx| { t.kmode = if t.kmode == KMode::MacroKey { KMode::None } else { KMode::MacroKey }; t.kpend.clear(); cx.notify(); })))
-                    .when(self.kmode == KMode::MacroKey, |d| d.child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(if pend.is_empty() { "(noch leer)".to_string() } else { pend.clone() }))
+                    .when(self.kmode == KMode::MacroKey, |d| d.child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(if pend.is_empty() { "(noch leer)".to_string() } else { pend.clone() }))
                         .child(self.btn("maddok", "Schritt übernehmen", true).on_click(cx.listener(move |t, _, _, cx| {
                             if !t.kpend.is_empty() { let c = std::mem::take(&mut t.kpend); t.macros[mi].steps.push(Step::Keys(c)); t.rebuild_input(); t.save_active(); }
                             t.kmode = KMode::None; cx.notify(); }))))
                     .child(self.btn("mdm", "−", false).on_click(cx.listener(|t, _, _, cx| { t.mdelay = t.mdelay.saturating_sub(50).max(10); cx.notify(); })))
-                    .child(div().w(px(60.)).text_center().text_size(px(12.)).child(format!("{} ms", self.mdelay)))
+                    .child(div().w(sp(60.)).text_center().text_size(sp(12.)).child(format!("{} ms", self.mdelay)))
                     .child(self.btn("mdp", "+", false).on_click(cx.listener(|t, _, _, cx| { t.mdelay = (t.mdelay + 50).min(5000); cx.notify(); })))
                     .child(self.btn("maddd", "Pause hinzufügen", false).on_click(cx.listener(move |t, _, _, cx| {
                         let d = t.mdelay; t.macros[mi].steps.push(Step::Delay(d)); t.rebuild_input(); t.save_active(); cx.notify(); }))));
         }
-        let panel = div().w(px(1260.)).max_h(px(740.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
+        let panel = div().w(sp(1260.)).max_h(sp(740.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
             .child(div().flex().justify_between().items_center()
-                .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).child("Tasten & Makros"))
+                .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Tasten & Makros"))
                 .child(div().flex().items_center().gap_2()
                     .child(self.btn("kpause", if self.paused { "Umbelegung pausiert" } else { "Umbelegung pausieren" }, self.paused)
                         .on_click(cx.listener(|t, _, _, cx| { t.paused = !t.paused; input::set_paused(t.paused); cx.notify(); })))
                     .child(self.btn("kcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.kmodal = false; t.kmode = KMode::None; t.fid = None; cx.notify(); })))))
-            .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Taste im Diagramm wählen, dann Aktion festlegen. Umbelegungen und Makros gelten global, solange Magic Keys läuft, und werden im aktiven Profil gespeichert. Spiele mit Anti-Cheat können eingespeiste Tasten blockieren – das wird nicht umgangen."))
+            .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Taste im Diagramm wählen, dann Aktion festlegen. Umbelegungen und Makros gelten global, solange Magic Keys läuft, und werden im aktiven Profil gespeichert. Spiele mit Anti-Cheat können eingespeiste Tasten blockieren – das wird nicht umgangen."))
             .child(div().flex().gap_5().items_start()
                 .child(div().p_2().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.key_diagram(cx)))
                 .child(right))

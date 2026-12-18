@@ -77,3 +77,20 @@ pub fn apply(new: &Path) -> Result<(), String> {
     Command::new(&exe).spawn().map_err(|e| format!("Neustart fehlgeschlagen: {e}"))?;
     Ok(())
 }
+
+/// Prueft alle 30 s im Hintergrund. Billig: nur die Weiterleitung von github.com/.../releases/latest wird gelesen
+/// (kein API-Limit); erst bei neuerer Version laeuft die volle Pruefung samt Download.
+pub fn watch(st: &Shared) {
+    let st = st.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        if matches!(*st.lock().unwrap(), State::Checking | State::Downloading(_) | State::Ready(..)) { continue; }
+        let url = format!("https://github.com/{OWNER}/{REPO}/releases/latest");
+        let o = Command::new("curl.exe").args(["-sS", "-o", "NUL", "-w", "%{redirect_url}", "--max-time", "15", "-A", "rgb-studio-updater", &url])
+            .creation_flags(0x0800_0000).output();
+        if let Ok(o) = o {
+            let tag = String::from_utf8_lossy(&o.stdout).rsplit('/').next().unwrap_or("").trim().to_string();
+            if newer(&tag) { start(&st); }
+        }
+    });
+}

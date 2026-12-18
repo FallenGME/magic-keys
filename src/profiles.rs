@@ -125,11 +125,11 @@ impl Studio {
             let on = p.name == self.set.active;
             let (n1, n2, n3, n4, n5) = (p.name.clone(), p.name.clone(), p.name.clone(), p.name.clone(), p.name.clone());
             list = list.child(div().flex().items_center().justify_between().px_2().py_1().rounded_md().bg(rgb(PANEL2)).border_1().border_color(rgb(if on { OK } else { LINE }))
-                .child(div().flex().items_center().gap_2().text_size(px(13.))
+                .child(div().flex().items_center().gap_2().text_size(sp(13.))
                     .child(div().id(("pfav", i)).cursor_pointer().text_color(rgb(if p.fav { 0xffc400 } else { MUTED })).child(if p.fav { "★" } else { "☆" })
                         .on_click(cx.listener(move |t, _, _, cx| { if let Some(mut q) = t.profs.iter().find(|q| q.name == n1).cloned() { q.fav = !q.fav; let _ = store::save(&Self::prof_dir(), &q); t.reload_profiles(); } cx.notify(); })))
                     .child(div().child(p.name.clone()))
-                    .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("{}{}{}", if on { "aktiv · " } else { "" }, if p.name == self.set.default { "Standard · " } else { "" }, if p.proto.is_empty() { String::new() } else { p.proto.to_uppercase() }))))
+                    .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(format!("{}{}{}", if on { "aktiv · " } else { "" }, if p.name == self.set.default { "Standard · " } else { "" }, if p.proto.is_empty() { String::new() } else { p.proto.to_uppercase() }))))
                 .child(div().flex().gap_1()
                     .child(self.btn(("pload", i), "Laden", !on).on_click(cx.listener(move |t, _, _, cx| { t.switch_profile(&n2); cx.notify(); })))
                     .child(self.btn(("pdup", i), "Duplizieren", false).on_click(cx.listener(move |t, _, _, cx| {
@@ -161,30 +161,30 @@ impl Studio {
             let (e1, e2, e3, e4) = (r.exe.clone(), r.exe.clone(), r.exe.clone(), r.exe.clone());
             let prof = r.profile.clone();
             let ok = self.profs.iter().any(|p| p.name == prof);
-            rules = rules.child(div().flex().items_center().justify_between().px_2().py_1().rounded_md().bg(rgb(PANEL2)).border_1().border_color(rgb(LINE)).text_size(px(13.))
+            rules = rules.child(div().flex().items_center().justify_between().px_2().py_1().rounded_md().bg(rgb(PANEL2)).border_1().border_color(rgb(LINE)).text_size(sp(13.))
                 .child(div().flex().items_center().gap_2().child(div().text_color(rgb(MUTED)).child(format!("{}.", i + 1))).child(r.exe.clone()))
                 .child(div().flex().items_center().gap_1()
                     .child(self.btn(("rprev", i), "◀", false).on_click(cx.listener(move |t, _, _, cx| {
                         if let Some(x) = t.set.rules.iter().position(|r| r.exe == e1) { let n = t.cycle(&t.set.rules[x].profile.clone(), -1); t.set.rules[x].profile = n; t.save_settings(); } cx.notify(); })))
-                    .child(div().w(px(130.)).text_center().text_color(rgb(if ok { TEXT } else { WARN })).child(if ok { prof.clone() } else { format!("{prof} (fehlt)") }))
+                    .child(div().w(sp(130.)).text_center().text_color(rgb(if ok { TEXT } else { WARN })).child(if ok { prof.clone() } else { format!("{prof} (fehlt)") }))
                     .child(self.btn(("rnext", i), "▶", false).on_click(cx.listener(move |t, _, _, cx| {
                         if let Some(x) = t.set.rules.iter().position(|r| r.exe == e2) { let n = t.cycle(&t.set.rules[x].profile.clone(), 1); t.set.rules[x].profile = n; t.save_settings(); } cx.notify(); })))
                     .child(self.btn(("rup", i), "▲", false).on_click(cx.listener(move |t, _, _, cx| {
                         if let Some(x) = t.set.rules.iter().position(|r| r.exe == e3) { if x > 0 { t.set.rules.swap(x, x - 1); t.save_settings(); } } cx.notify(); })))
                     .child(self.btn(("rdel", i), "✕", false).on_click(cx.listener(move |t, _, _, cx| { t.set.rules.retain(|r| r.exe != e4); t.save_settings(); cx.notify(); })))));
         }
-        if self.set.rules.is_empty() { rules = rules.child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Noch keine Programme. Unten ein laufendes Programm anklicken oder den Namen eintippen.")); }
+        if self.set.rules.is_empty() { rules = rules.child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Noch keine Programme. Unten ein laufendes Programm anklicken oder den Namen eintippen.")); }
         let mut apps = div().flex().flex_wrap().gap_1();
         for (i, a) in self.apps.iter().enumerate() {
             let a2 = a.clone();
             apps = apps.child(self.btn(("app", i), a, false).on_click(cx.listener(move |t, _, _, cx| { t.add_rule(&a2); cx.notify(); })));
         }
         let aexe = self.aexe.clone();
-        let panel = div().w(px(900.)).max_h(px(740.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
+        let panel = div().w(sp(900.)).max_h(sp(740.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
             .child(div().flex().justify_between().items_center()
-                .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).child("Profile & Programme"))
+                .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Profile & Programme"))
                 .child(self.btn("prcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.pmodal = false; t.fid = None; cx.notify(); }))))
-            .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Ein Profil enthält Farben, Helligkeit, Effekt, Tastenbelegung und Makros. Änderungen werden im aktiven Profil automatisch gespeichert."))
+            .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Ein Profil enthält Farben, Helligkeit, Effekt, Tastenbelegung und Makros. Änderungen werden im aktiven Profil automatisch gespeichert."))
             .child(div().flex().items_center().gap_2()
                 .child(self.field(cx, "pname", &self.pname.clone(), "Name des neuen Profils", 260.))
                 .child(self.btn("pnew", "Neu aus aktuellem Zustand", true).on_click(cx.listener(|t, _, _, cx| {
@@ -204,17 +204,17 @@ impl Studio {
                     }).detach();
                 }))))
             .child(list)
-            .child(div().h(px(1.)).bg(rgb(LINE)))
+            .child(div().h(sp(1.)).bg(rgb(LINE)))
             .child(div().flex().items_center().justify_between()
-                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("Programm-Profile"))
+                .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child("Programm-Profile"))
                 .child(div().flex().items_center().gap_2()
-                    .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(format!("Aktives Fenster: {}", if self.fg_exe.is_empty() { "–" } else { &self.fg_exe })))
+                    .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(format!("Aktives Fenster: {}", if self.fg_exe.is_empty() { "–" } else { &self.fg_exe })))
                     .child(self.btn("pauto", if self.set.auto_switch { "Automatischer Wechsel: an" } else { "Automatischer Wechsel: aus" }, self.set.auto_switch)
                         .on_click(cx.listener(|t, _, _, cx| { t.set.auto_switch = !t.set.auto_switch; t.save_settings(); if t.set.auto_switch { let e = t.fg_exe.clone(); if !e.is_empty() { t.on_foreground(e); } } cx.notify(); })))))
-            .child(div().flex().items_center().gap_2().text_size(px(13.))
+            .child(div().flex().items_center().gap_2().text_size(sp(13.))
                 .child(div().text_color(rgb(MUTED)).child("Standardprofil (Desktop / alle anderen):"))
                 .child(self.btn("dprev", "◀", false).on_click(cx.listener(|t, _, _, cx| { t.set.default = t.cycle(&t.set.default.clone(), -1); t.save_settings(); cx.notify(); })))
-                .child(div().w(px(140.)).text_center().child(self.set.default.clone()))
+                .child(div().w(sp(140.)).text_center().child(self.set.default.clone()))
                 .child(self.btn("dnext", "▶", false).on_click(cx.listener(|t, _, _, cx| { t.set.default = t.cycle(&t.set.default.clone(), 1); t.save_settings(); cx.notify(); }))))
             .child(rules)
             .child(div().flex().items_center().gap_2()

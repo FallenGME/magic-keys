@@ -138,15 +138,16 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
 }
 
 // ---------- Geraet ----------
-struct Inner { dev: HidDevice, colors: Vec<Rgb> }
+struct Frame { colors: Vec<Rgb>, gen: u64 }
 
+/// Ein Geraet mit eigenem Sende-Thread: `set` legt nur den neuesten Frame ab (blockiert nie),
+/// der Thread sendet ihn so schnell das Geraet mitkommt und wiederholt ihn als Keepalive (Sino/Maus).
 pub struct Kb {
-    inner: Arc<Mutex<Inner>>,
+    frame: Arc<Mutex<Frame>>,
     run: Arc<AtomicBool>,
     pub dead: Arc<AtomicBool>,
     th: Option<JoinHandle<()>>,
     pub name: String,
-    pub model: u8,
     pub proto: Proto,
     pub nled: usize,
 }
@@ -176,43 +177,44 @@ fn send(dev: &HidDevice, proto: Proto, colors: &[Rgb]) -> bool {
 impl Kb {
     pub fn open(c: &Candidate) -> Result<Kb, String> {
         let dev = HidApi::new().map_err(|e| e.to_string())?.open_path(&c.path).map_err(|e| e.to_string())?;
-        let model = probe(&dev, c.proto)?.0;
+        probe(&dev, c.proto)?;
         let proto = c.proto;
-        let inner = Arc::new(Mutex::new(Inner { dev, colors: vec![[0; 3]; NLED] }));
+        let frame = Arc::new(Mutex::new(Frame { colors: vec![[0; 3]; NLED], gen: 0 }));
         let (run, dead) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
-        let th = (proto != Proto::Razer).then(|| {
-            let (inner, run, dead) = (inner.clone(), run.clone(), dead.clone());
+        let th = {
+            let (frame, run, dead) = (frame.clone(), run.clone(), dead.clone());
             thread::spawn(move || {
-                // Keepalive: ohne regelmaessige Frames faellt die Firmware auf ihre Effekte zurueck
-                'outer: while run.load(Relaxed) {
-                    for _ in 0..10 {
-                        if !run.load(Relaxed) { break 'outer; }
-                        thread::sleep(Duration::from_millis(50));
+                let (mut sent, mut last) = (u64::MAX, std::time::Instant::now());
+                while run.load(Relaxed) {
+                    thread::sleep(Duration::from_millis(8));
+                    let (colors, gen) = { let g = frame.lock().unwrap(); (g.colors.clone(), g.gen) };
+                    let keepalive = proto != Proto::Razer && last.elapsed() > Duration::from_millis(500);
+                    if gen != sent || keepalive {
+                        if !send(&dev, proto, &colors) { dead.store(true, Relaxed); return; }
+                        sent = gen;
+                        last = std::time::Instant::now();
                     }
-                    let g = inner.lock().unwrap();
-                    if !send(&g.dev, proto, &g.colors) { dead.store(true, Relaxed); break; }
                 }
+                // Razer bleibt sonst im letzten Frame: zurueck auf Spektrum-Effekt (Sino/Maus: Geraet schliessen reicht)
+                if proto == Proto::Razer { let _ = razer_send(&dev, &razer_report(0x0F, 0x02, &[0x01, 0x05, 0x03, 0, 0, 0])); }
             })
-        });
+        };
         let nled = match proto { Proto::Sino => SINO_NLED, Proto::Razer => NLED, Proto::Mouse => 2 };
-        Ok(Kb { inner, run, dead, th, name: c.name.clone(), model, proto, nled })
+        Ok(Kb { frame, run, dead, th: Some(th), name: c.name.clone(), proto, nled })
     }
 
     pub fn set(&self, colors: &[Rgb]) {
-        let mut g = self.inner.lock().unwrap();
-        g.colors = colors.to_vec();
+        let mut g = self.frame.lock().unwrap();
+        g.colors.clear();
+        g.colors.extend_from_slice(colors);
         g.colors.resize(NLED, [0; 3]);
-        if !send(&g.dev, self.proto, &g.colors) { self.dead.store(true, Relaxed); }
+        g.gen += 1;
     }
 }
 
 impl Drop for Kb {
     fn drop(&mut self) {
         self.run.store(false, Relaxed);
-        if let Some(t) = self.th.take() { let _ = t.join(); } // Sino: Geraet schliessen -> eigene Effekte
-        if self.proto == Proto::Razer { // Razer bleibt sonst im letzten Frame: zurueck auf Spektrum-Effekt
-            let g = self.inner.lock().unwrap();
-            let _ = razer_send(&g.dev, &razer_report(0x0F, 0x02, &[0x01, 0x05, 0x03, 0, 0, 0]));
-        }
+        if let Some(t) = self.th.take() { let _ = t.join(); }
     }
 }

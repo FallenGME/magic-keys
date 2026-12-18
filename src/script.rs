@@ -1,0 +1,205 @@
+//! Lua-Skripting: Skripte faerben Tasten programmatisch und reagieren auf Tastendruecke.
+//! Abgesichert: nur base/table/string/math/utf8/coroutine (kein io/os/require/debug), Zeitlimit pro Callback.
+use crate::kb::Rgb;
+use mlua::{Function, HookTriggers, Lua, LuaOptions, StdLib, Value, VmState};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant, SystemTime};
+
+pub const CALLBACK_LIMIT: Duration = Duration::from_millis(150);
+
+#[derive(Default)]
+pub struct Io {
+    pub frame: HashMap<String, Rgb>,
+    pub mouse: [Rgb; 2],
+    pub ids: Vec<String>,
+    pub pos: HashMap<String, (f32, f32)>,
+    pub size: (f32, f32),
+    pub down: HashSet<String>,
+    pub log: Vec<String>,
+}
+
+pub struct Script {
+    lua: Lua,
+    pub io: Rc<RefCell<Io>>,
+    pub name: String,
+    pub path: PathBuf,
+    mtime: Option<SystemTime>,
+    deadline: Rc<Cell<Instant>>,
+}
+
+fn num(v: &Value) -> Option<f64> {
+    match v { Value::Integer(i) => Some(*i as f64), Value::Number(n) => Some(*n), _ => None }
+}
+fn c8(f: f64) -> u8 { f.clamp(0.0, 255.0) as u8 }
+
+/// "#rrggbb" | r,g,b | {r,g,b}
+fn parse_color(v: &[Value]) -> Option<Rgb> {
+    match v {
+        [Value::String(s)] => {
+            let s = s.to_str().ok()?; let s = s.trim_start_matches('#');
+            let p = |i: usize| u8::from_str_radix(s.get(i..i + 2)?, 16).ok();
+            Some([p(0)?, p(2)?, p(4)?])
+        }
+        [Value::Table(t)] => Some([c8(t.get::<f64>(1).ok()?), c8(t.get::<f64>(2).ok()?), c8(t.get::<f64>(3).ok()?)]),
+        [r, g, b, ..] => Some([c8(num(r)?), c8(num(g)?), c8(num(b)?)]),
+        _ => None,
+    }
+}
+
+fn hsv(h: f64, s: f64, v: f64) -> Rgb {
+    let h = h.rem_euclid(1.0);
+    let f = |n: f64| { let k = (n + h * 6.0) % 6.0; v * (1.0 - s * k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0 };
+    [c8(f(5.0)), c8(f(3.0)), c8(f(1.0))]
+}
+
+impl Script {
+    /// `keys`: (id, x-Mitte, y-Mitte) aller Tasten; `base`: aktuelle Farben, mit denen das Skript startet.
+    pub fn load(path: &Path, keys: &[(String, f32, f32)], size: (f32, f32), base: HashMap<String, Rgb>) -> Result<Script, String> {
+        let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let lua = Lua::new_with(StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8 | StdLib::COROUTINE, LuaOptions::new()).map_err(|e| e.to_string())?;
+        let io = Rc::new(RefCell::new(Io { frame: base, ids: keys.iter().map(|k| k.0.clone()).collect(),
+            pos: keys.iter().map(|k| (k.0.clone(), (k.1, k.2))).collect(), size, ..Default::default() }));
+        let deadline = Rc::new(Cell::new(Instant::now() + CALLBACK_LIMIT * 20)); // Laden darf etwas laenger dauern
+        let e = |e: mlua::Error| e.to_string();
+        {
+            let dl = deadline.clone();
+            lua.set_hook(HookTriggers::new().every_nth_instruction(2000), move |_, _| {
+                if Instant::now() > dl.get() { Err(mlua::Error::runtime("Zeitlimit überschritten (Endlosschleife?)")) } else { Ok(VmState::Continue) }
+            }).map_err(e)?;
+            let g = lua.globals();
+            for n in ["dofile", "loadfile", "load", "require", "collectgarbage"] { g.set(n, Value::Nil).map_err(e)?; }
+
+            let leds = lua.create_table().map_err(e)?;
+            let i = io.clone();
+            leds.set("set", lua.create_function(move |_, (k, rest): (String, mlua::Variadic<Value>)| {
+                if let Some(c) = parse_color(&rest) { let mut io = i.borrow_mut(); if io.pos.contains_key(&k) { io.frame.insert(k, c); } }
+                Ok(())
+            }).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            leds.set("get", lua.create_function(move |_, k: String| {
+                let c = i.borrow().frame.get(&k).copied().unwrap_or([0; 3]); Ok((c[0], c[1], c[2]))
+            }).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            leds.set("fill", lua.create_function(move |_, rest: mlua::Variadic<Value>| {
+                if let Some(c) = parse_color(&rest) { let mut io = i.borrow_mut(); let ids = io.ids.clone(); for k in ids { io.frame.insert(k, c); } }
+                Ok(())
+            }).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            leds.set("clear", lua.create_function(move |_, ()| { i.borrow_mut().frame.clear(); Ok(()) }).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            leds.set("keys", lua.create_function(move |lua, ()| lua.create_sequence_from(i.borrow().ids.clone())).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            leds.set("pos", lua.create_function(move |_, k: String| Ok(i.borrow().pos.get(&k).copied().unwrap_or((0.0, 0.0)))).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            leds.set("size", lua.create_function(move |_, ()| Ok(i.borrow().size)).map_err(e)?).map_err(e)?;
+            g.set("leds", leds).map_err(e)?;
+
+            let mouse = lua.create_table().map_err(e)?;
+            let i = io.clone();
+            mouse.set("set", lua.create_function(move |_, (n, rest): (usize, mlua::Variadic<Value>)| { // 1 = Mausrad, 2 = Logo
+                if let (Some(c), true) = (parse_color(&rest), (1..=2).contains(&n)) { i.borrow_mut().mouse[n - 1] = c; }
+                Ok(())
+            }).map_err(e)?).map_err(e)?;
+            g.set("mouse", mouse).map_err(e)?;
+
+            let kbd = lua.create_table().map_err(e)?;
+            let i = io.clone();
+            kbd.set("is_down", lua.create_function(move |_, k: String| Ok(i.borrow().down.contains(&k))).map_err(e)?).map_err(e)?;
+            g.set("keyboard", kbd).map_err(e)?;
+
+            let color = lua.create_table().map_err(e)?;
+            color.set("hsv", lua.create_function(|_, (h, s, v): (f64, Option<f64>, Option<f64>)| {
+                let c = hsv(h, s.unwrap_or(1.0), v.unwrap_or(1.0)); Ok((c[0], c[1], c[2]))
+            }).map_err(e)?).map_err(e)?;
+            g.set("color", color).map_err(e)?;
+
+            let t0 = Instant::now();
+            g.set("time", lua.create_function(move |_, ()| Ok(t0.elapsed().as_secs_f64())).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            g.set("print", lua.create_function(move |_, args: mlua::Variadic<Value>| {
+                let line = args.iter().map(|v| match v { Value::String(s) => s.to_string_lossy().to_string(), Value::Nil => "nil".into(),
+                    other => num(other).map(|n| n.to_string()).unwrap_or_else(|| format!("{other:?}")) }).collect::<Vec<_>>().join(" ");
+                let mut io = i.borrow_mut(); io.log.push(line); if io.log.len() > 40 { io.log.remove(0); }
+                Ok(())
+            }).map_err(e)?).map_err(e)?;
+        }
+        lua.load(&src).set_name(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).exec().map_err(e)?;
+        let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        Ok(Script { lua, io, name, path: path.to_path_buf(), mtime: std::fs::metadata(path).and_then(|m| m.modified()).ok(), deadline })
+    }
+
+    /// Ruft eine globale Lua-Funktion auf (fehlt sie, passiert nichts). Fehler = Skript wird vom Aufrufer gestoppt.
+    pub fn call<A: mlua::IntoLuaMulti>(&self, name: &str, args: A) -> Result<(), String> {
+        let f: Option<Function> = self.lua.globals().get(name).ok();
+        if let Some(f) = f {
+            self.deadline.set(Instant::now() + CALLBACK_LIMIT);
+            f.call::<()>(args).map_err(|e| format!("{name}: {e}"))?;
+        }
+        Ok(())
+    }
+
+    pub fn changed(&self) -> bool {
+        std::fs::metadata(&self.path).and_then(|m| m.modified()).ok() != self.mtime
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys() -> Vec<(String, f32, f32)> { ["a", "s", "d", "enter"].iter().enumerate().map(|(i, k)| (k.to_string(), i as f32 * 1.0, 0.5)).collect() }
+    fn load(src: &str) -> Result<Script, String> {
+        let p = std::env::temp_dir().join(format!("rgbstudio_test_{}.lua", src.len()));
+        std::fs::write(&p, src).unwrap();
+        Script::load(&p, &keys(), (4.0, 1.0), HashMap::new())
+    }
+
+    #[test]
+    fn beispiele_laufen() {
+        for (n, src) in [("klick", include_str!("../scripts/01_klick_welle.lua")), ("reaktiv", include_str!("../scripts/02_reaktiv.lua")),
+                         ("regenbogen", include_str!("../scripts/03_regenbogen_welle.lua")), ("atmen", include_str!("../scripts/04_atmen.lua"))] {
+            let s = load(src).unwrap_or_else(|e| panic!("{n}: {e}"));
+            s.call("on_start", ()).unwrap();
+            s.call("on_key_down", "a").unwrap();
+            for _ in 0..20 { s.call("on_tick", 0.03).unwrap_or_else(|e| panic!("{n}: {e}")); }
+            assert!(!s.io.borrow().frame.is_empty() || n == "klick", "{n}: kein Frame");
+        }
+    }
+
+    #[test]
+    fn set_get_und_farbformate() {
+        let s = load("function on_tick(dt) leds.set('a', 10, 20, 300); leds.set('s', '#ff8000'); leds.set('d', {1,2,3}); leds.set('nix', 1,1,1) end").unwrap();
+        s.call("on_tick", 0.0).unwrap();
+        let io = s.io.borrow();
+        assert_eq!(io.frame["a"], [10, 20, 255]);
+        assert_eq!(io.frame["s"], [255, 128, 0]);
+        assert_eq!(io.frame["d"], [1, 2, 3]);
+        assert!(!io.frame.contains_key("nix"));
+    }
+
+    #[test]
+    fn endlosschleife_wird_abgebrochen() {
+        let s = load("function on_tick(dt) while true do end end").unwrap();
+        let t = Instant::now();
+        let e = s.call("on_tick", 0.0).unwrap_err();
+        assert!(e.contains("Zeitlimit"), "{e}");
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn sandbox() {
+        let s = load("function on_start() assert(os == nil and io == nil and debug == nil and require == nil and dofile == nil and load == nil) end").unwrap();
+        s.call("on_start", ()).unwrap();
+        assert!(load("os.execute('calc')").is_err());
+    }
+
+    #[test]
+    fn fehler_in_callback_wird_gemeldet() {
+        let s = load("function on_key_down(k) error('kaputt') end").unwrap();
+        assert!(s.call("on_key_down", "a").unwrap_err().contains("kaputt"));
+        assert!(load("das ist kein lua").is_err());
+    }
+}

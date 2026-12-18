@@ -1,13 +1,17 @@
 //! RGB Studio - Per-Key-RGB fuer ISY IGK-6500, Razer Ornata V2 und ROCCAT Kone Pro Air (GPUI).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod kb;
+mod keys;
 mod layout;
+mod script;
 mod updater;
 
 use gpui::prelude::*;
 use gpui::*;
 use kb::{Candidate, Kb, Proto, Rgb, NLED};
 use std::collections::HashMap;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 // Farben (dunkles Studio-Design)
@@ -31,6 +35,20 @@ fn data_path(name: &str) -> String {
     let _ = std::fs::create_dir_all(&dir);
     dir.join(name).to_string_lossy().into_owned()
 }
+
+const EXAMPLES: [(&str, &str); 4] = [
+    ("01_klick_welle.lua", include_str!("../scripts/01_klick_welle.lua")),
+    ("02_reaktiv.lua", include_str!("../scripts/02_reaktiv.lua")),
+    ("03_regenbogen_welle.lua", include_str!("../scripts/03_regenbogen_welle.lua")),
+    ("04_atmen.lua", include_str!("../scripts/04_atmen.lua")),
+];
+
+fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
+
+/// Fehlende Beispiel-Skripte anlegen (vorhandene - auch geaenderte - werden nie ueberschrieben)
+fn ensure_examples() { let d = scripts_dir(); for (n, src) in EXAMPLES { let p = d.join(n); if !p.exists() { let _ = std::fs::write(p, src); } } }
+
+fn spawn_hidden(prog: &str, args: &[&str]) { let _ = std::process::Command::new(prog).args(args).creation_flags(0x0800_0000).spawn(); }
 
 fn hex(c: u32) -> Rgb { [(c >> 16) as u8, (c >> 8) as u8, c as u8] }
 fn fill(c: Rgb) -> Rgba { rgb(((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32) }
@@ -63,6 +81,13 @@ struct Studio {
     status: String,
     upd: updater::Shared,
     upd_seen: updater::State,
+    scripts: Vec<PathBuf>,
+    script: Option<script::Script>,
+    poller: Option<keys::Poller>,
+    smodal: bool,
+    smsg: (String, bool), // Text, ist Fehler
+    last_tick: Instant,
+    last_check: Instant,
 }
 
 impl Studio {
@@ -70,14 +95,21 @@ impl Studio {
         let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, cands: vec![], others: vec![], layout: layout::build(Proto::Sino),
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
-            upd: updater::shared(), upd_seen: updater::State::Idle };
+            upd: updater::shared(), upd_seen: updater::State::Idle,
+            scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now() };
         s.set_proto(Proto::Sino);
         s.connect();
         updater::cleanup();
+        ensure_examples();
+        s.refresh_scripts();
+        s.smodal = std::env::args().any(|a| a == "scripts"); // Debug: Dialog direkt oeffnen
+        if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("run=").map(String::from)) { // Debug/Autostart: run=<Skriptname>
+            if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.start_script(&p); }
+        }
         updater::start(&s.upd);
         s.modal = std::env::args().any(|a| a == "--modal" || a == "modal"); // Debug: Dialog direkt oeffnen
         cx.spawn(async move |this, cx| loop { // Takt: Regenbogen, Auto-Scan-Timeout, Verbindungs-Check
-            cx.background_executor().timer(Duration::from_millis(50)).await;
+            cx.background_executor().timer(Duration::from_millis(25)).await;
             if this.update(cx, |t, cx| t.tick(cx)).is_err() { break; }
         }).detach();
         s
@@ -132,6 +164,11 @@ impl Studio {
         let mut f = vec![[0u8; 3]; NLED];
         if self.test { if self.slot < NLED { f[self.slot] = [255; 3]; } return f; }
         if let Some((s, _)) = self.auto { if s < NLED { f[s] = [255; 3]; } return f; }
+        if let Some(sc) = &self.script { // Skript hat Vorrang vor gemalten Farben
+            let io = sc.io.borrow();
+            for k in &self.layout.keys { if let Some(&s) = self.map.get(k.id) { f[s] = io.frame.get(k.id).copied().unwrap_or([0; 3]); } }
+            return f;
+        }
         for k in &self.layout.keys {
             if let Some(&s) = self.map.get(k.id) {
                 f[s] = match self.rainbow { Some(t) => hsv((t + k.x / self.layout.w).fract()), None => self.colors[s] };
@@ -142,7 +179,7 @@ impl Studio {
 
     fn push(&self) {
         if let Some(k) = &self.kb { k.set(&self.frame()); }
-        if let Some(m) = &self.mouse { m.set(&self.mcolors); }
+        if let Some(m) = &self.mouse { m.set(&self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse)); }
     }
 
     fn key_color(&self, id: &str) -> Rgb {
@@ -151,8 +188,8 @@ impl Studio {
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
-        let mut dirty = false;
-        if let Some(t) = self.rainbow.as_mut() { *t = (*t + 0.004).fract(); self.push(); dirty = true; }
+        let mut dirty = self.script_tick();
+        if let Some(t) = self.rainbow.as_mut() { *t = (*t + 0.002).fract(); self.push(); dirty = true; }
         if let Some((s, t0)) = self.auto { if t0.elapsed() > Duration::from_millis(3000) { self.auto_next(s); dirty = true; } }
         if self.kb.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) {
             self.kb = None; self.status = "Tastatur-Verbindung verloren – oben neu suchen".into(); dirty = true;
@@ -173,6 +210,75 @@ impl Studio {
         if dirty { cx.notify(); }
     }
 
+    // ---------- Lua-Skripte ----------
+    fn refresh_scripts(&mut self) {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(scripts_dir()).map(|d| d.filter_map(|e| e.ok()).map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "lua")).collect()).unwrap_or_default();
+        v.sort();
+        self.scripts = v;
+    }
+
+    fn start_script(&mut self, path: &Path) {
+        self.script = None;
+        self.poller = None;
+        let keys: Vec<(String, f32, f32)> = self.layout.keys.iter().filter(|k| k.join != 2 && self.map.contains_key(k.id))
+            .map(|k| (k.id.to_string(), k.x + k.w / 2., k.y + k.h / 2.)).collect();
+        let base: HashMap<String, Rgb> = self.layout.keys.iter().filter_map(|k| self.map.get(k.id).map(|&s| (k.id.to_string(), self.colors[s]))).collect();
+        match script::Script::load(path, &keys, (self.layout.w, self.layout.h), base) {
+            Ok(sc) => {
+                sc.io.borrow_mut().mouse = self.mcolors;
+                match sc.call("on_start", ()) {
+                    Ok(_) => {
+                        self.smsg = (format!("Skript „{}“ läuft", sc.name), false);
+                        self.rainbow = None;
+                        self.last_tick = Instant::now();
+                        self.poller = Some(keys::Poller::start());
+                        self.script = Some(sc);
+                    }
+                    Err(e) => self.smsg = (e, true),
+                }
+            }
+            Err(e) => self.smsg = (e, true),
+        }
+        self.push();
+    }
+
+    fn stop_script(&mut self) {
+        if self.script.take().is_some() { self.smsg = ("Skript gestoppt".into(), false); }
+        self.poller = None;
+        self.push();
+    }
+
+    fn script_tick(&mut self) -> bool {
+        let Some(sc) = self.script.take() else { return false };
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_tick).as_secs_f64().min(0.25);
+        self.last_tick = now;
+        let mut err = None;
+        if let Some(p) = &self.poller {
+            for (k, down) in p.drain() {
+                { let mut io = sc.io.borrow_mut(); if down { io.down.insert(k.clone()); } else { io.down.remove(&k); } }
+                if let Err(e) = sc.call(if down { "on_key_down" } else { "on_key_up" }, k) { err = Some(e); break; }
+            }
+        }
+        if err.is_none() { if let Err(e) = sc.call("on_tick", dt) { err = Some(e); } }
+        if let Some(line) = sc.io.borrow().log.last() { if !self.smsg.1 { self.smsg = (format!("print: {line}"), false); } }
+        if let Some(e) = err {
+            self.smsg = (format!("Skript gestoppt – {e}"), true);
+            self.poller = None;
+            self.push();
+            return true;
+        }
+        let mut reload = None;
+        if now.duration_since(self.last_check) > Duration::from_millis(500) {
+            self.last_check = now;
+            if sc.changed() { reload = Some(sc.path.clone()); }
+        }
+        self.script = Some(sc);
+        match reload { Some(p) => self.start_script(&p), None => self.push() } // Hot-Reload nach dem Speichern
+        true
+    }
+
     fn install_update(&mut self, cx: &mut Context<Self>) {
         let st = self.upd.lock().unwrap().clone();
         if let updater::State::Ready(_, path) = st {
@@ -186,6 +292,7 @@ impl Studio {
 
     // ---------- Malen ----------
     fn paint(&mut self, id: &'static str, clear: bool) {
+        if self.script.is_some() { return; } // waehrend ein Skript laeuft, faerbt das Skript
         let Some(&s) = self.map.get(id) else { return };
         let c = if clear { [0; 3] } else { self.cur };
         if self.colors[s] == c && self.rainbow.is_none() { return; }
@@ -238,7 +345,7 @@ impl Studio {
     }
 
     // ---------- UI-Bausteine ----------
-    fn btn(&self, id: &'static str, label: &str, primary: bool) -> Stateful<Div> {
+    fn btn(&self, id: impl Into<ElementId>, label: &str, primary: bool) -> Stateful<Div> {
         div().id(id).px_3().py_1().rounded_md().border_1().border_color(rgb(if primary { ACCENT } else { LINE }))
             .bg(rgb(if primary { ACCENT } else { PANEL2 })).text_size(px(13.)).text_color(rgb(TEXT)).cursor_pointer()
             .hover(|s| s.bg(rgb(if primary { 0x4a80ff } else { 0x252a33 }))).child(label.to_string())
@@ -296,6 +403,8 @@ impl Studio {
                 .child(div().flex().items_center().gap_1()
                     .child(div().size(px(8.)).rounded_full().bg(rgb(if ok { OK } else { WARN })))
                     .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child(if ok { "USB verbunden" } else { "USB getrennt" })))
+                .child(self.btn("scripts", if self.script.is_some() { "● Skripte" } else { "Skripte" }, self.script.is_some())
+                    .on_click(cx.listener(|t, _, _, cx| { t.refresh_scripts(); t.smodal = true; t.menu = false; cx.notify(); })))
                 .child(self.btn("menu", &format!("{label}  ▾"), false).on_click(cx.listener(|t, _, _, cx| { t.menu = !t.menu; cx.notify(); })))
                 .child(self.btn("scan", "Scannen", true).on_click(cx.listener(|t, _, _, cx| { t.connect(); t.menu = false; cx.notify(); }))))
     }
@@ -398,6 +507,39 @@ impl Studio {
             .child(body)
     }
 
+    fn scripts_panel(&self, cx: &mut Context<Self>) -> Div {
+        let mut list = div().flex().flex_col().gap_2();
+        for (i, p) in self.scripts.iter().enumerate() {
+            let name = p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let running = self.script.as_ref().is_some_and(|s| s.path == *p);
+            let (p1, p2) = (p.clone(), p.clone());
+            list = list.child(div().flex().items_center().justify_between().px_3().py_2().rounded_md().bg(rgb(PANEL2)).border_1()
+                .border_color(rgb(if running { OK } else { LINE }))
+                .child(div().flex().items_center().gap_2().text_size(px(13.))
+                    .child(div().size(px(8.)).rounded_full().bg(rgb(if running { OK } else { LINE })))
+                    .child(name))
+                .child(div().flex().gap_2()
+                    .child(self.btn(("sedit", i), "Bearbeiten", false).on_click(cx.listener(move |_, _, _, _| {
+                        spawn_hidden("cmd", &["/C", "start", "", &p1.to_string_lossy()]); })))
+                    .child(self.btn(("srun", i), if running { "Stopp" } else { "Start" }, !running).on_click(cx.listener(move |t, _, _, cx| {
+                        if running { t.stop_script(); } else { t.start_script(&p2); } cx.notify(); })))));
+        }
+        if self.scripts.is_empty() { list = list.child(div().text_size(px(13.)).text_color(rgb(MUTED)).child("Keine Skripte im Ordner.")); }
+        let panel = div().w(px(680.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_4().occlude()
+            .child(div().flex().justify_between().items_center()
+                .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).child("Lua-Skripte"))
+                .child(self.btn("scl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.smodal = false; cx.notify(); }))))
+            .child(div().text_size(px(13.)).text_color(rgb(MUTED)).child("Skripte färben Tasten programmatisch und reagieren auf Tastendrücke (global, auch in anderen Fenstern, solange ein Skript läuft). Funktionen: on_start(), on_tick(dt), on_key_down(taste), on_key_up(taste) · leds.set/get/fill/clear/keys/pos/size · mouse.set · keyboard.is_down · color.hsv. Speichern im Editor lädt das laufende Skript automatisch neu."))
+            .child(list)
+            .child(div().text_size(px(12.)).text_color(rgb(if self.smsg.1 { WARN } else { OK })).child(self.smsg.0.clone()))
+            .child(div().flex().justify_end().gap_2()
+                .child(self.btn("sfolder", "Ordner öffnen", false).on_click(cx.listener(|_, _, _, _| { spawn_hidden("explorer.exe", &[&scripts_dir().to_string_lossy()]); })))
+                .child(self.btn("sreload", "Fehlende Beispiele anlegen", false).on_click(cx.listener(|t, _, _, cx| { ensure_examples(); t.refresh_scripts(); cx.notify(); })))
+                .child(self.btn("sstop", "Skript stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); cx.notify(); })))
+                .child(self.btn("sdone", "Schließen", true).on_click(cx.listener(|t, _, _, cx| { t.smodal = false; cx.notify(); }))));
+        div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)
+    }
+
     fn modal_panel(&self, cx: &mut Context<Self>) -> Div {
         let n = self.kb.as_ref().map_or(NLED, |k| k.nled);
         let sel_label = self.sel.and_then(|id| self.layout.keys.iter().find(|k| k.id == id)).map_or("–", |k| k.label);
@@ -454,6 +596,7 @@ impl Render for Studio {
             .child(div().px_5().py_2().border_t_1().border_color(rgb(LINE)).text_size(px(12.)).text_color(rgb(MUTED)).child(self.status.clone()))
             .when(self.menu, |d| d.child(self.menu_panel(cx)))
             .when(self.modal, |d| d.child(self.modal_panel(cx)))
+            .when(self.smodal, |d| d.child(self.scripts_panel(cx)))
     }
 }
 

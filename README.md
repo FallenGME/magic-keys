@@ -20,6 +20,34 @@ Alternativ geht auch die portable `rgb-studio.exe`.
 - **LED-Positionen prüfen**: Slot testen und Tasten zuweisen, oder **Auto-Scan** (die leuchtende Taste drücken).
   Die Zuordnung wird in `map_<gerät>.json` neben der Exe gespeichert.
 
+## Lua-Skripte
+Unter **Skripte** (oder in `%APPDATA%\RGB Studio\scripts`) liegen Lua-Skripte, die Tasten programmatisch färben und auf Tastendrücke
+reagieren, z. B. Klick-Wellen. Beim ersten Start werden vier Beispiele angelegt (eigene Änderungen werden nie überschrieben).
+Speichern im Editor lädt ein laufendes Skript automatisch neu. Fehler stoppen das Skript und erscheinen im Dialog.
+
+```lua
+function on_start() end              -- einmal beim Start
+function on_tick(dt) end             -- ca. 40x pro Sekunde, dt in Sekunden
+function on_key_down(key) end        -- key = "a", "enter", "f1", "lshift", "ö", "n5" ...
+function on_key_up(key) end
+
+leds.set("a", 255, 0, 0)             -- auch "#ff8000" oder {255,128,0}
+leds.get("a")                        -- -> r, g, b
+leds.fill(r, g, b)    leds.clear()
+leds.keys()                          -- Liste aller Tasten (mit LED-Slot)
+leds.pos("a")                        -- -> x, y (Tasteneinheiten, für Wellen/Abstände)
+leds.size()                          -- -> Breite, Höhe des Layouts
+mouse.set(1, r, g, b)                -- 1 = Mausrad, 2 = Logo
+keyboard.is_down("a")                -- -> true/false
+color.hsv(h, s, v)                   -- h/s/v 0..1 -> r, g, b
+time()   print(...)                  -- Sekunden seit Start / Meldung im Dialog
+```
+
+Sicherheit und Datenschutz: Skripte laufen in einer Sandbox (nur `base`, `table`, `string`, `math`, `utf8`, `coroutine`;
+kein `io`, `os`, `require`, `load`) mit 150 ms Zeitlimit pro Aufruf. Solange ein Skript läuft, liest die App den globalen
+Tastenzustand (down/up) per `GetAsyncKeyState`, um `on_key_down/up` auszulösen. Es wird nichts gespeichert oder gesendet;
+ohne laufendes Skript wird nichts abgefragt. Tastennamen folgen der deutschen Belegung.
+
 ## Auto-Update
 Beim Start fragt die App `releases/latest` dieses Repos ab. Ist eine neuere Version da, wird `rgb-studio.exe`
 geladen und gegen `rgb-studio.exe.sha256` der Release geprüft. Erst auf Klick („Jetzt neu starten & aktualisieren“)

@@ -74,13 +74,19 @@ impl Studio {
             let Some((x, y, w, h)) = rect(ph.model, k) else { continue };
             let (x, mut y, w, mut h) = (x - pad, y - pad, w + 2. * pad, h + 2. * pad);
             // unterer Teil einer L-Taste (ISO-Enter): nach oben verlaengern, damit er mit dem oberen Teil verschmilzt
-            let (face_top, face_bot) = if k.join == 2 { let ext = 6. + bot; y -= ext; h += ext; (0., bot) } else { (top, bot) };
+            // Kappe (Rand) reicht bis an den oberen Teil heran, die Oberflaeche ueberlappt dessen unteren Rand -> eine Taste
+            let (face_top, face_bot) = if k.join == 2 { let ext = 6. - 2. * pad; y -= ext; h += ext; (-(bot + 1.), bot) } else { (top, bot) };
             let id = k.id;
             let c = self.key_color(id);
             let on = c != [0, 0, 0];
-            let (skirt, hi, lo) = if on { (mixc(c, [0, 0, 0], 0.55), mixc(c, [255, 255, 255], 0.86), fill(c)) } else { (rgb(off_skirt), rgb(off_hi), rgb(off_lo)) };
+            let (skirt, mut hi, mut lo) = if on { (mixc(c, [0, 0, 0], 0.55), mixc(c, [255, 255, 255], 0.86), fill(c)) } else { (rgb(off_skirt), rgb(off_hi), rgb(off_lo)) };
+            // L-Taste: Verlauf ueber beide Teile, damit an der Naht kein Sprung entsteht
+            let mid = Rgba { r: (hi.r + lo.r) / 2., g: (hi.g + lo.g) / 2., b: (hi.b + lo.b) / 2., a: 1. };
+            if k.join == 1 { lo = mid } else if k.join == 2 { hi = mid }
             let mut e = div().id(("pk", i)).absolute().left(px_(x)).top(px_(y)).w(px_(w)).h(px_(h)).rounded(px_(rad)).bg(skirt).cursor_pointer()
+                .when(k.join == 1, |d| d.rounded_br_none()).when(k.join == 2, |d| d.rounded_t_none()) // Nahtstellen der L-Taste eckig
                 .child(div().absolute().left(px_(side)).right(px_(side)).top(px_(face_top)).bottom(px_(face_bot)).rounded(px_(rad - 1.))
+                    .when(k.join == 1, |d| d.rounded_br_none()).when(k.join == 2, |d| d.rounded_t_none())
                     .bg(linear_gradient(180., linear_color_stop(hi, 0.), linear_color_stop(lo, 1.)))
                     .when(k.join != 2, |f| f.child(self.legend(k, on, c, white))));
             if self.map.get(id).is_none() && k.join != 2 { e = e.border_1().border_color(rgb(0x8a5a30)); }
@@ -130,8 +136,7 @@ impl Studio {
         let col_u = if on { if lum(c) > 150 { 0x16161a } else { 0xffffff } } else if white { 0x3a3a42 } else { 0xb4b4bc };
         let col = rgb(col_u);
         // Medientasten: Symbole statt Emoji-Zeichen
-        let media = match k.id { "mprev" => Some("icons/media-prev.svg"), "mplay" => Some("icons/media-play.svg"), "mnext" => Some("icons/media-next.svg"), "mmute" => Some("icons/media-mute.svg"), _ => None };
-        if let (Some(ic), None) = (media, &bound) {
+        if let (Some(ic), None) = (key_icon(k.id), &bound) {
             return div().absolute().inset_0().flex().items_center().justify_center().child(icon(ic, if white { 16. } else { 13. }, col_u));
         }
         let n = text.chars().count();

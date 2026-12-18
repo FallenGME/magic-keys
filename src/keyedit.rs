@@ -61,8 +61,8 @@ impl Studio {
             d = d.child(div().id(("kk", i)).absolute().left(sp(k.x * UK)).top(sp(k.y * UK)).w(sp(k.w * UK - 3.)).h(sp(k.h * UK - 3.)).rounded(sp(4.)).border_1()
                 .border_color(rgb(if sel { ACCENT } else if pend { OK } else if remap.is_some() { WARN } else { LINE })).when(sel || pend, |d| d.border_2())
                 .bg(rgb(if remap.is_some() { 0x2a2018 } else { PANEL2 })).opacity(if supported { 1.0 } else { 0.5 })
-                .flex().flex_col().items_center().justify_center().text_size(sp(if k.label.chars().count() > 3 { 8.5 } else { 10.5 })).text_color(rgb(if remap.is_some() { WARN } else { TEXT })).cursor_pointer()
-                .child(k.label)
+                .flex().flex_col().items_center().justify_center().text_size(sp(match k.label.chars().count() { 0..=3 => 10.5, 4 => 8.5, _ => 7.5 })).text_color(rgb(if remap.is_some() { WARN } else { TEXT })).cursor_pointer()
+                .child(key_face(k, 11., rgb(if remap.is_some() { WARN } else { TEXT })))
                 .when_some(remap, |d, a| d.child(div().text_size(sp(7.5)).child(match a { Action::Disable => "aus".to_string(), Action::Remap(t) => format!("→{t}"), Action::Combo(_) => "Kombi".into(), Action::Macro(_) => "Makro".into() })))
                 .on_click(cx.listener(move |t, _, _, cx| { t.kclick(id); cx.notify(); })));
         }

@@ -178,7 +178,7 @@ impl Studio {
                 .border_1().border_color(rgb(if inside { ACCENT } else { LINE })).when(inside, |d| d.border_2())
                 .bg(if on { fill(c) } else { rgb(PANEL2) }).opacity(if inside { 1.0 } else { 0.45 })
                 .flex().items_center().justify_center().text_size(sp(8.)).text_color(rgb(if on && lum(c) > 120 { 0x111111 } else { MUTED })).cursor_pointer()
-                .child(if k.label.chars().count() > 3 { "" } else { k.label })
+                .when(k.label.chars().count() <= 3, |d| d.child(key_face(k, 9., rgb(if on && lum(c) > 120 { 0x111111 } else { MUTED }))))
                 .on_click(cx.listener(move |t, _, _, cx| {
                     t.edit(|l| {
                         let mut v = l.keys.take().unwrap_or_else(|| all2.clone());

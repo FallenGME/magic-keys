@@ -526,14 +526,15 @@ impl Studio {
             let (face, edge, text, glow) = if modal { (if on { fill(c) } else { rgb(PANEL2) }, if slot.is_none() { 0x4a3a30 } else { LINE }, if on && lum(c) > 120 { rgb(0x111111) } else { rgb(TEXT) }, None) }
                 else if light { (if on { mixc(c, [245, 245, 248], 0.30) } else { rgb(0xf1f1f4) }, if on { rgb_u(c) } else { 0xd0d0d6 }, rgb(0x3a3a42), on.then_some(c)) }
                 else { (if on { mixc(c, [17, 17, 17], 0.20) } else { rgb(0x181818) }, if on { rgb_u(c) } else { 0x2e2e2e }, if on { mixc(c, [255, 255, 255], 0.55) } else { rgb(0xa8a8a8) }, on.then_some(c)) };
+            let tcol = if modal { if on { text } else { rgb(MUTED) } } else { text };
             let mut e = div().id(("key", i + if modal { 1000 } else { 0 })).absolute().left(sp(k.x * u)).top(sp(k.y * u - if k.join == 2 { 1. } else { 0. }))
                 .w(sp(k.w * u - 3. - if k.join == 2 { 1. } else { 0. })).h(sp(k.h * u - 3. + if k.join == 1 { 3. } else if k.join == 2 { 1. } else { 0. })).rounded(sp(5.)).border_1()
                 .when(k.join == 1, |d| d.border_b_0().rounded_br_none()).when(k.join == 2, |d| d.border_t_0().rounded_tl_none().rounded_tr_none())
                 .border_color(rgb(if selected { ACCENT } else if slot.is_none() && !modal { 0x6a4a30 } else { edge }))
                 .bg(face).flex().flex_col().items_center().justify_center()
-                .text_size(sp(if k.label.chars().count() > 4 { if modal { 8.5 } else { 10. } } else if modal { 11. } else { 12. })).text_color(if modal { if on { text } else { rgb(MUTED) } } else { text }).cursor_pointer()
+                .text_size(sp(if k.label.chars().count() > 4 { if modal { 8.5 } else { 10. } } else if modal { 11. } else { 12. })).text_color(tcol).cursor_pointer()
                 .when(selected, |d| d.border_2())
-                .child(k.label);
+                .child(key_face(k, if modal { 11. } else { 13. }, tcol));
             if modal {
                 if let (Some(s), false) = (slot, k.label.is_empty()) { e = e.child(div().text_size(sp(8.)).opacity(0.7).child(format!("{s}"))); }
                 e = e.on_click(cx.listener(move |t, _, _, cx| { t.sel = Some(id); if let Some(&s) = t.map.get(id) { t.slot = s; if t.test { t.push(); } } cx.notify(); }));
@@ -815,6 +816,14 @@ impl AssetSource for Assets {
     fn list(&self, _path: &str) -> Result<Vec<SharedString>> { Ok(vec![]) }
 }
 
+/// Symbol fuer Tasten, deren Zeichen ein Emoji waere (Medien/Lautstaerke).
+pub(crate) fn key_icon(id: &str) -> Option<&'static str> {
+    match id { "mprev" => Some("icons/media-prev.svg"), "mplay" => Some("icons/media-play.svg"), "mnext" => Some("icons/media-next.svg"), "mmute" => Some("icons/media-mute.svg"), _ => None }
+}
+/// Beschriftung einer Taste: Symbol (in Farbe col) oder Text.
+pub(crate) fn key_face(k: &layout::Key, size: f32, col: Rgba) -> AnyElement {
+    match key_icon(k.id) { Some(p) => svg().path(p).size(sp(size)).flex_none().text_color(col).into_any_element(), None => div().whitespace_nowrap().child(k.label).into_any_element() }
+}
 /// Symbol aus den eingebetteten SVGs (Farbe = text_color).
 pub(crate) fn icon(name: &'static str, size: f32, color: u32) -> Svg { svg().path(name).size(sp(size)).flex_none().text_color(rgb(color)) }
 

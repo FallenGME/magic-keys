@@ -211,8 +211,8 @@ impl Studio {
 
     // ---------- Geraete ----------
     fn file(&self, base: &str) -> String {
-        let suffix = if self.proto == Proto::Razer && layout::kind() != layout::Kind::IsoDe { format!("_{}", layout::kind_id(layout::kind())) } else { String::new() };
-        data_path(&format!("{base}_{}{suffix}.json", if self.proto == Proto::Razer { "razer" } else { "isy" }))
+        let suffix = if self.proto.full_layout() && layout::kind() != layout::Kind::IsoDe { format!("_{}", layout::kind_id(layout::kind())) } else { String::new() };
+        data_path(&format!("{base}_{}{suffix}.json", match self.proto { Proto::Razer => "razer", Proto::Logitech => "logi", _ => "isy" }))
     }
 
     fn set_layout(&mut self, k: layout::Kind) {
@@ -796,7 +796,7 @@ impl Render for Studio {
                         .child(div().flex().justify_between().items_center()
                             .child(div().flex().items_center().gap_3()
                                 .child(div().text_size(sp(13.)).font_weight(FontWeight::SEMIBOLD).child(self.kb.as_ref().map_or("Tastatur".to_string(), |k| k.name.clone())))
-                                .when(self.proto == Proto::Razer, |d| { let mut row = d.child(div().flex().gap_1());
+                                .when(self.proto.full_layout(), |d| { let mut row = d.child(div().flex().gap_1());
                                     for (i, (k, _, name)) in layout::KINDS.iter().enumerate() {
                                         let k = *k; let on = layout::kind() == k;
                                         row = row.child(div().id(("lay", i)).px_2().rounded_md().text_size(sp(11.)).cursor_pointer().border_1().border_color(rgb(if on { ACCENT } else { LINE }))

@@ -63,7 +63,7 @@ lctrl=5,1 lwin=5,2 lalt=5,3 space=5,7 ralt=5,11 fn=5,12 menu=5,13 rctrl=5,14 lef
 pub struct Layout { pub keys: Vec<Key>, pub w: f32, pub h: f32 }
 
 pub fn build(proto: Proto) -> Layout {
-    let src = if proto != Proto::Razer { ISY } else { match kind() { Kind::IsoDe => RAZER, Kind::IsoUk => RAZER_UK, Kind::AnsiUs => RAZER_US } };
+    let src = if !proto.full_layout() { ISY } else { match kind() { Kind::IsoDe => RAZER, Kind::IsoUk => RAZER_UK, Kind::AnsiUs => RAZER_US } };
     let (mut keys, mut maxw) = (vec![], 0f32);
     let mut y = 0f32;
     for (ri, row) in src.lines().enumerate() {
@@ -89,11 +89,39 @@ pub fn build(proto: Proto) -> Layout {
     Layout { keys, w: maxw, h: y + 1.0 }
 }
 
+/// USB-HID-Tastencode (Seite 7) der Taste mit dieser Layout-ID - so adressiert Logitech die LEDs. Je nach Layout liegen Buchstaben/Zeichen anders.
+pub fn usage(id: &str) -> Option<u8> {
+    let de = kind() == Kind::IsoDe;
+    Some(match id {
+        "a" => 0x04, "b" => 0x05, "c" => 0x06, "d" => 0x07, "e" => 0x08, "f" => 0x09, "g" => 0x0A, "h" => 0x0B, "i" => 0x0C, "j" => 0x0D,
+        "k" => 0x0E, "l" => 0x0F, "m" => 0x10, "n" => 0x11, "o" => 0x12, "p" => 0x13, "q" => 0x14, "r" => 0x15, "s" => 0x16, "t" => 0x17,
+        "u" => 0x18, "v" => 0x19, "w" => 0x1A, "x" => 0x1B,
+        "y" => if de { 0x1D } else { 0x1C }, "z" => if de { 0x1C } else { 0x1D },
+        "1" => 0x1E, "2" => 0x1F, "3" => 0x20, "4" => 0x21, "5" => 0x22, "6" => 0x23, "7" => 0x24, "8" => 0x25, "9" => 0x26, "0" => 0x27,
+        "enter" => 0x28, "escape" => 0x29, "backspace" => 0x2A, "tab" => 0x2B, "space" => 0x2C,
+        "^" | "`" => 0x35, "ß" | "-" if !de || id == "ß" => 0x2D, "´" | "=" => 0x2E, "ü" | "[" => 0x2F, "+" | "]" => 0x30,
+        "ö" | ";" => 0x33, "ä" | "'" => 0x34, "#" => 0x32, "\\" => if kind() == Kind::IsoUk { 0x64 } else { 0x31 }, "<" => 0x64,
+        "," => 0x36, "." => 0x37, "/" => 0x38,
+        "-" => 0x38, // deutsches Layout: Bindestrich auf der Slash-Position
+        "capslock" => 0x39, "f1" => 0x3A, "f2" => 0x3B, "f3" => 0x3C, "f4" => 0x3D, "f5" => 0x3E, "f6" => 0x3F, "f7" => 0x40, "f8" => 0x41,
+        "f9" => 0x42, "f10" => 0x43, "f11" => 0x44, "f12" => 0x45, "printscreen" => 0x46, "scrolllock" => 0x47, "pause" => 0x48,
+        "insert" => 0x49, "home" => 0x4A, "pageup" => 0x4B, "delete" => 0x4C, "end" => 0x4D, "pagedown" => 0x4E,
+        "right" => 0x4F, "left" => 0x50, "down" => 0x51, "up" => 0x52,
+        "numlock" => 0x53, "n/" => 0x54, "n*" => 0x55, "n-" => 0x56, "n+" => 0x57, "nenter" => 0x58,
+        "n1" => 0x59, "n2" => 0x5A, "n3" => 0x5B, "n4" => 0x5C, "n5" => 0x5D, "n6" => 0x5E, "n7" => 0x5F, "n8" => 0x60, "n9" => 0x61, "n0" => 0x62, "n." => 0x63,
+        "menu" => 0x65,
+        "lctrl" => 0xE0, "lshift" => 0xE1, "lalt" => 0xE2, "lwin" => 0xE3, "rctrl" => 0xE4, "rshift" => 0xE5, "ralt" => 0xE6, "rwin" => 0xE7,
+        _ => return None,
+    })
+}
+
 pub fn defaults(proto: Proto) -> Vec<(&'static str, usize)> {
-    let razer = proto == Proto::Razer;
+    let razer = proto.full_layout();
+    let logi = proto == Proto::Logitech;
     (if !razer { ISY_DEF } else { match kind() { Kind::IsoDe => RAZER_DEF, Kind::IsoUk => RAZER_UK_DEF, Kind::AnsiUs => RAZER_US_DEF } }).split_whitespace().filter_map(|t| {
         let (id, v) = t.rsplit_once('=')?;
         let slot = if razer { let (r, c) = v.split_once(',')?; c.parse::<usize>().ok()? * 6 + r.parse::<usize>().ok()? } else { v.parse().ok()? };
+        let slot = if logi { usage(id)? as usize } else { slot };
         Some((id, slot))
     }).collect()
 }
@@ -104,6 +132,21 @@ const RAZER_UK_DEF: &str = "`=1,1 -=1,12 ==1,13 y=2,7 [=2,12 ]=2,13 ;=3,11 '=3,1
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logitech_tastencodes_eindeutig_und_vollstaendig() {
+        for (k, id, _) in KINDS {
+            set_kind(k);
+            let l = build(Proto::Logitech);
+            let def = defaults(Proto::Logitech);
+            let mut seen = std::collections::HashMap::new();
+            for (kid, s) in &def { assert!(*s <= 0xE7, "{id}: {kid} -> {s:#x}"); if let Some(o) = seen.insert(*s, *kid) { panic!("{id}: Code {s:#x} doppelt ({kid}, {o})"); } }
+            let fehlt: Vec<&str> = l.keys.iter().filter(|k| !k.label.is_empty() && !def.iter().any(|d| d.0 == k.id)).map(|k| k.id).collect();
+            println!("{id}: {} Tasten, ohne Logitech-LED: {fehlt:?}", def.len());
+            assert!(def.len() > 95, "{id}: nur {} Tasten", def.len());
+        }
+        set_kind(Kind::IsoDe);
+    }
 
     #[test]
     fn alle_layouts_haben_zuordnung_und_passende_breite() {

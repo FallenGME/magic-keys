@@ -9,12 +9,16 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-pub const NLED: usize = 132; // 22 Spalten x 6 Zeilen, LED-Index = Spalte * 6 + Zeile
+pub const NLED: usize = 232; // Razer: 22 Spalten x 6 Zeilen, LED-Index = Spalte * 6 + Zeile; Logitech: LED-Index = USB-HID-Tastencode (bis 0xE7)
 const SINO_NLED: usize = 126;
 const SIZE: usize = 520;
 const QUERY: [u8; 8] = [0x06, 0x82, 0x01, 0x00, 0x01, 0x00, 0x06, 0x00];
 const SINOWEALTH: u16 = 0x258A;
 const RAZER: u16 = 0x1532;
+const LOGITECH: u16 = 0x046D;
+/// Logitech-Tastaturen mit dem G810-Protokoll (Quelle: g810-led): Per-Key-RGB ueber HID-Reports 0x11/0x12 auf Seite 0xFF43.
+const LOGI_KB: &[(u16, &str)] = &[(0xC330, "Logitech G410"), (0xC342, "Logitech G512"), (0xC33C, "Logitech G513"), (0xC333, "Logitech G610"),
+    (0xC338, "Logitech G610"), (0xC331, "Logitech G810"), (0xC337, "Logitech G810"), (0xC339, "Logitech G PRO")];
 const ROCCAT: u16 = 0x1E7D; // Kone Pro Air: Direktmodus, 2 LEDs (Protokoll wie in OpenRGB beschrieben)
 /// Bekannte Razer-Chroma-Tastaturen: (PID, Name, Zeilen, Spalten). Weitere Razer-Tastaturen werden automatisch erkannt (6x22 angenommen).
 /// Nur die Ornata V2 wurde auf echter Hardware geprueft; alle anderen gelten als "Noch nicht getestet".
@@ -36,10 +40,12 @@ const KNOWN: &[(u16, u16, &str, Proto)] = &[
 pub type Rgb = [u8; 3];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Proto { Sino, Razer, Mouse }
+pub enum Proto { Sino, Razer, Mouse, Logitech }
 
 /// Faehigkeiten je Protokoll: (Funktion, Status, Hinweis). Status: Unterstützt / Teilweise unterstützt / Nicht unterstützt / Noch nicht getestet.
 impl Proto {
+    /// Nutzt das Voll-Layout (ISO-DE/UK/ANSI) der Razer-Tastaturen.
+    pub fn full_layout(self) -> bool { matches!(self, Proto::Razer | Proto::Logitech) }
     pub fn caps(self, tested: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
         let mut v = match self {
             Proto::Mouse => vec![("Farben", tested, "2 Zonen: Mausrad und Logo")],
@@ -64,6 +70,7 @@ pub struct Candidate {
     pub tid: u8,              // Razer: Transaction-ID, die das Geraet beantwortet
     pub rows: u8,
     pub cols: u8,
+    pub path2: Option<CString>, // Logitech: zweite Schnittstelle (Reports 0x11), falls getrennt
 }
 
 // ---------- Razer ----------
@@ -107,6 +114,7 @@ fn probe(dev: &HidDevice, proto: Proto) -> Result<(u8, bool, String), String> {
 /// Wie `probe`, liefert fuer Razer zusaetzlich die Transaction-ID, auf die das Geraet antwortet.
 fn probe_tid(dev: &HidDevice, proto: Proto) -> Result<(u8, bool, String, u8), String> {
     if proto == Proto::Mouse { let _ = dev; return Ok((0, true, "(Maus: keine Abfrage, nur Direktmodus)".into(), 0)); }
+    if proto == Proto::Logitech { let _ = dev; return Ok((0, false, "(Logitech: keine Abfrage; Geraet laesst sich oeffnen)".into(), 0)); }
     if proto == Proto::Razer { // harmlos: Firmware-Version lesen, dabei die passende Transaction-ID finden
         let mut first = None;
         for tid in TRANSACTION_IDS {
@@ -138,8 +146,14 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
     };
     let mut kbs: Vec<((u16, u16), String)> = Vec::new();
     let is_kb: Vec<(u16, u16)> = api.device_list().filter(|d| d.usage_page() == 1 && d.usage() == 6).map(|d| (d.vendor_id(), d.product_id())).collect();
+    let mut logi: Vec<(u16, u16, CString)> = Vec::new(); // (pid, usage, path) der Logitech-Steuerschnittstellen
     for d in api.device_list() {
         let (vid, pid) = (d.vendor_id(), d.product_id());
+        if vid == LOGITECH && LOGI_KB.iter().any(|k| k.0 == pid) && d.usage_page() == 0xFF43 {
+            let _ = writeln!(rep, "{:04x}:{:04x} Logitech-Steuerschnittstelle usage={:04x}/{:04x}\n    {}", vid, pid, d.usage_page(), d.usage(), d.path().to_string_lossy());
+            logi.push((pid, d.usage(), d.path().to_owned()));
+            continue;
+        }
         if d.usage_page() == 1 && d.usage() == 6 && !kbs.iter().any(|k| k.0 == (vid, pid)) {
             kbs.push(((vid, pid), format!("{} {} ({:04x}:{:04x})", d.manufacturer_string().unwrap_or(""), d.product_string().unwrap_or("Tastatur"), vid, pid)));
         }
@@ -169,7 +183,18 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
         let (m, st) = model.map_or((None, false), |(m, st, _)| (Some(m), st));
         let status = match (vid, pid) { (RAZER, 0x025D) => "Unterstützt", (ROCCAT, _) => "Teilweise getestet", _ => "Noch nicht getestet" };
         let (rows, cols) = rz.map_or((6, 22), |k| (k.2, k.3));
-        cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: known.is_some() || rz.is_some(), key: (vid, pid), status, tid, rows, cols });
+        cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: known.is_some() || rz.is_some(), key: (vid, pid), status, tid, rows, cols, path2: None });
+    }
+    for (pid, name) in LOGI_KB {
+        let mine: Vec<&(u16, u16, CString)> = logi.iter().filter(|l| l.0 == *pid).collect();
+        // 0x0604 = Reports 0x12 (Tasten), 0x0602 = Reports 0x11 (Commit); ist nur eine Schnittstelle da, geht beides darueber
+        let keys = mine.iter().find(|l| l.1 == 0x0604).or(mine.first());
+        let ctl = mine.iter().find(|l| l.1 == 0x0602).filter(|c| keys.is_some_and(|k| k.2 != c.2));
+        let Some(k) = keys else { continue };
+        let ok = api.open_path(&k.2).is_ok();
+        let _ = writeln!(rep, "    -> {name}: {}", if ok { "Schnittstelle laesst sich oeffnen (Protokoll ungetestet)" } else { "Schnittstelle nicht oeffenbar" });
+        cands.push(Candidate { path: k.2.clone(), name: name.to_string(), proto: Proto::Logitech, model: ok.then_some(0), strict: false, known: true, key: (LOGITECH, *pid),
+            status: "Noch nicht getestet", tid: 0, rows: 6, cols: 22, path2: ctl.map(|c| c.2.clone()) });
     }
     if !cands.iter().any(|c| c.model.is_some()) {
         rep.push_str("\nKeine unterstuetzte Tastatur gefunden.\n");
@@ -207,8 +232,34 @@ fn sino_frame(colors: &[Rgb]) -> [u8; SIZE] {
     b
 }
 
-fn send(dev: &HidDevice, proto: Proto, geo: (u8, u8, u8), colors: &[Rgb]) -> bool {
+/// Logitech (G810-Protokoll): Tasten in 64-Byte-Reports 0x12 (je 14 Tasten), danach Commit 0x11. USB-HID-Tastencodes als LED-Index.
+const LOGI_USAGES: [(u8, u8); 2] = [(0x04, 0x65), (0xE0, 0xE7)];
+fn logi_packets(colors: &[Rgb]) -> Vec<[u8; 64]> {
+    let mut keys: Vec<u8> = vec![];
+    for (a, b) in LOGI_USAGES { keys.extend(a..=b); }
+    keys.chunks(14).map(|chunk| {
+        let mut b = [0u8; 64];
+        b[..8].copy_from_slice(&[0x12, 0xFF, 0x0C, 0x3A, 0x00, 0x01, 0x00, 0x0E]);
+        for (i, k) in chunk.iter().enumerate() {
+            let c = colors.get(*k as usize).copied().unwrap_or([0; 3]);
+            b[8 + i * 4] = *k; b[9 + i * 4..12 + i * 4].copy_from_slice(&c);
+        }
+        b
+    }).collect()
+}
+
+fn logi_frame(dev: &HidDevice, ctl: Option<&HidDevice>, colors: &[Rgb]) -> bool {
+    let mut ok = true;
+    for b in logi_packets(colors) { ok &= dev.write(&b).is_ok(); }
+    let mut c = [0u8; 20];
+    c[..4].copy_from_slice(&[0x11, 0xFF, 0x0C, 0x5A]);
+    ok &= ctl.unwrap_or(dev).write(&c).is_ok();
+    ok
+}
+
+fn send(dev: &HidDevice, dev2: Option<&HidDevice>, proto: Proto, geo: (u8, u8, u8), colors: &[Rgb]) -> bool {
     match proto {
+        Proto::Logitech => logi_frame(dev, dev2, colors),
         Proto::Sino => dev.send_feature_report(&sino_frame(colors)).is_ok(),
         Proto::Razer => razer_frame(dev, geo.0, geo.1, geo.2, colors).is_ok(),
         Proto::Mouse => { // 16 Byte, Direktmodus: [1]=0x10 [2]=0x10 [3]=0x0B [5]=9 [6..8]=Helligkeit [9]=Speed [10..]=RGB je LED
@@ -222,7 +273,9 @@ fn send(dev: &HidDevice, proto: Proto, geo: (u8, u8, u8), colors: &[Rgb]) -> boo
 
 impl Kb {
     pub fn open(c: &Candidate) -> Result<Kb, String> {
-        let dev = HidApi::new().map_err(|e| e.to_string())?.open_path(&c.path).map_err(|e| e.to_string())?;
+        let api = HidApi::new().map_err(|e| e.to_string())?;
+        let dev = api.open_path(&c.path).map_err(|e| e.to_string())?;
+        let dev2 = match &c.path2 { Some(p) => Some(api.open_path(p).map_err(|e| e.to_string())?), None => None };
         probe(&dev, c.proto)?;
         let proto = c.proto;
         let geo = (c.tid, c.rows, c.cols); // Razer: Transaction-ID und Matrixgroesse
@@ -235,9 +288,9 @@ impl Kb {
                 while run.load(Relaxed) {
                     thread::sleep(Duration::from_millis(8));
                     let (colors, gen) = { let g = frame.lock().unwrap(); (g.colors.clone(), g.gen) };
-                    let keepalive = proto != Proto::Razer && last.elapsed() > Duration::from_millis(500);
+                    let keepalive = !matches!(proto, Proto::Razer | Proto::Logitech) && last.elapsed() > Duration::from_millis(500);
                     if gen != sent || keepalive {
-                        if !send(&dev, proto, geo, &colors) { dead.store(true, Relaxed); return; }
+                        if !send(&dev, dev2.as_ref(), proto, geo, &colors) { dead.store(true, Relaxed); return; }
                         sent = gen;
                         last = std::time::Instant::now();
                     }
@@ -246,7 +299,7 @@ impl Kb {
                 if proto == Proto::Razer { let _ = razer_send(&dev, &razer_report(geo.0, 0x0F, 0x02, &[0x01, 0x05, 0x03, 0, 0, 0])); }
             })
         };
-        let nled = match proto { Proto::Sino => SINO_NLED, Proto::Razer => NLED, Proto::Mouse => 2 };
+        let nled = match proto { Proto::Sino => SINO_NLED, Proto::Razer | Proto::Logitech => NLED, Proto::Mouse => 2 };
         Ok(Kb { frame, run, dead, th: Some(th), name: c.name.clone(), proto, nled, status: c.status })
     }
 
@@ -276,6 +329,19 @@ pub fn fingerprint() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn logitech_pakete_entsprechen_g810_protokoll() {
+        let mut colors = vec![[0u8; 3]; super::NLED];
+        colors[0x04] = [1, 2, 3]; // A
+        colors[0xE7] = [9, 8, 7]; // rechte Win
+        let p = super::logi_packets(&colors);
+        assert_eq!(p.len(), 8, "102 Tasten in 14er-Paketen");
+        assert_eq!(&p[0][..12], &[0x12, 0xFF, 0x0C, 0x3A, 0x00, 0x01, 0x00, 0x0E, 0x04, 1, 2, 3]);
+        let last = p.last().unwrap();
+        assert!(last.windows(4).any(|w| w == [0xE7, 9, 8, 7]));
+        assert!(p.iter().all(|b| b[0] == 0x12 && b.len() == 64));
+    }
+
     #[test]
     fn scan_findet_angeschlossene_geraete() { // laeuft ohne Fenster; mit Hardware zeigt --nocapture die Erkennung
         let (c, _, rep) = super::scan();

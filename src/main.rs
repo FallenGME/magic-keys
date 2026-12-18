@@ -143,6 +143,7 @@ struct Studio {
     set: store::Settings,
     profs: Vec<store::Profile>,
     remaps: Vec<(String, store::Action)>,
+    only_free: bool,
     macros: Vec<store::Macro>,
     fid: Option<&'static str>, // aktives Textfeld
     ftext: String,
@@ -177,7 +178,7 @@ impl Studio {
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
             scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now(),
-            set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], macros: vec![], fid: None, ftext: String::new(),
+            set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], only_free: true, macros: vec![], fid: None, ftext: String::new(),
             cmodal: false, hsv: (0., 1., 1.), pmodal: false, pname: String::new(), aexe: String::new(), apps: vec![], fg_exe: String::new(),
             kmodal: false, ksel: None, kmode: keyedit::KMode::None, kpend: vec![], msel: None, mdelay: 100, paused: false,
             emodal: false, eff: fxpanel::Eff::default(), fp_seen: 0, page: 0, sect: 0 };
@@ -209,6 +210,7 @@ impl Studio {
             s.kb = None; s.set_proto(Proto::Sino); s.page = 1; DEBUG_ISY.store(true, std::sync::atomic::Ordering::Relaxed);
             let ks: Vec<_> = s.layout.keys.iter().filter_map(|k| s.map.get(k.id).map(|&sl| (sl, k.x))).collect();
             for (sl, x) in ks { if x < 9. { s.colors[sl] = hsv(x / 9.); } }
+            if std::env::args().any(|a| a == "led") { s.modal = true; s.sel = Some("<"); s.slot = s.free_slot(0, 0); }
         }
         if std::env::args().any(|a| a == "profiles") { s.pmodal = true; s.apps = appwatch::running(); }
         if std::env::args().any(|a| a == "keysedit") { s.kmodal = true; }
@@ -216,7 +218,7 @@ impl Studio {
         if std::env::args().any(|a| a == "picker") { s.cmodal = true; }
         updater::start(&s.upd);
         updater::watch(&s.upd);
-        s.modal = std::env::args().any(|a| a == "--modal" || a == "modal"); // Debug: Dialog direkt oeffnen
+        s.modal = s.modal || std::env::args().any(|a| a == "--modal" || a == "modal"); // Debug: Dialog direkt oeffnen
         cx.spawn(async move |this, cx| loop { // Takt: Regenbogen, Auto-Scan-Timeout, Verbindungs-Check
             cx.background_executor().timer(Duration::from_millis(25)).await;
             if this.update(cx, |t, cx| t.tick(cx)).is_err() { break; }
@@ -453,6 +455,28 @@ impl Studio {
         self.status = format!("{} per Taste „{label}“", if which == input::UP { "Heller" } else { "Dunkler" });
     }
 
+    /// Klick auf eine Taste: faerben, oder bei einer Taste ohne LED-Slot direkt die LED-Suche fuer sie oeffnen.
+    fn press(&mut self, id: &'static str) {
+        if self.bsel.is_none() && !self.map.contains_key(id) && self.kb.is_some() {
+            self.sel = Some(id); self.modal = true; self.auto = None;
+            self.slot = self.free_slot(self.slot, 0); self.test = true; self.push();
+            return;
+        }
+        self.paint(id, false);
+    }
+
+    /// Naechster LED-Slot ab `from` (dir: +1/-1, 0 = from selbst pruefen), der keiner anderen Taste gehoert.
+    fn free_slot(&self, from: usize, dir: isize) -> usize {
+        let n = self.kb.as_ref().map_or(NLED, |k| k.nled);
+        let used: std::collections::HashSet<usize> = self.map.iter().filter(|(k, _)| Some(**k) != self.sel).map(|(_, &s)| s).collect();
+        let mut s = from as isize;
+        for i in 0..n as isize {
+            if i > 0 || dir != 0 { s = (s + if dir == 0 { 1 } else { dir }).rem_euclid(n as isize); }
+            if !used.contains(&(s as usize)) { return s as usize; }
+        }
+        from
+    }
+
     fn paint(&mut self, id: &'static str, clear: bool) {
         if self.bsel.is_some() { if !clear { self.bind_key(id); } return; }
         if self.just_bound { return; } // Ziehen nach dem Zuweisen soll nicht malen
@@ -544,7 +568,7 @@ impl Studio {
                 if let (Some(s), false) = (slot, k.label.is_empty()) { e = e.child(div().text_size(sp(8.)).opacity(0.7).child(format!("{s}"))); }
                 e = e.on_click(cx.listener(move |t, _, _, cx| { t.sel = Some(id); if let Some(&s) = t.map.get(id) { t.slot = s; if t.test { t.push(); } } cx.notify(); }));
             } else {
-                e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.paint(id, false); cx.notify(); }))
+                e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.press(id); cx.notify(); }))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, true); cx.notify(); }))
                     .on_mouse_move(cx.listener(move |t, ev: &MouseMoveEvent, _, cx| {
                         match ev.pressed_button { Some(MouseButton::Left) => t.paint(id, false), Some(MouseButton::Right) => t.paint(id, true), _ => return }
@@ -749,18 +773,21 @@ impl Studio {
             .child(div().flex().justify_between().items_center()
                 .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("LED-Positionen prüfen"))
                 .child(self.btn("mclose", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.modal = false; t.test = false; t.auto = None; t.push(); cx.notify(); }))))
+            .when(self.sel.is_some_and(|id| !self.map.contains_key(id)), |d| d.child(div().p_3().rounded_lg().bg(rgb(0x1d2a1f)).border_1().border_color(rgb(OK)).text_size(sp(13.))
+                .child(format!("„{sel_label}“ hat noch keine LED. Auf die Tastatur schauen und „Nächster Slot“ klicken, bis diese Taste leuchtet – dann „Taste zuweisen“. Es werden nur freie LEDs durchgegangen."))))
             .child(div().text_size(sp(13.)).text_color(rgb(MUTED)).child("Taste im Diagramm wählen, dann einen LED-Slot testen. Leuchtet die falsche Taste, Slot ändern und zuweisen. Oder „Auto-Scan“: die leuchtende Taste einfach drücken."))
             .child(div().p_4().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.keyboard(cx, UM, true)))
-            .child(div().flex().items_center().justify_between()
-                .child(div().text_size(sp(13.)).child(format!("Gewählte Taste: {sel_label}")))
-                .child(div().flex().items_center().gap_2()
+            .child(div().flex().flex_wrap().items_center().justify_between().gap_3()
+                .child(div().text_size(sp(13.)).whitespace_nowrap().child(format!("Gewählte Taste: {sel_label}")))
+                .child(div().flex().flex_wrap().items_center().gap_2()
                     .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("LED-Slot"))
                     .child(div().w(sp(64.)).py_1().rounded_md().border_1().border_color(rgb(LINE)).bg(rgb(BG)).text_center().child(format!("{}", self.slot)))
-                    .child(self.btn("sprev", "Vorheriger Slot", false).on_click(cx.listener(move |t, _, _, cx| { t.slot = (t.slot + n - 1) % n; t.push(); cx.notify(); })))
-                    .child(self.btn("snext", "Nächster Slot", false).on_click(cx.listener(move |t, _, _, cx| { t.slot = (t.slot + 1) % n; t.push(); cx.notify(); })))
+                    .child(self.btn("sprev", "Vorheriger Slot", false).on_click(cx.listener(move |t, _, _, cx| { t.slot = if t.only_free { t.free_slot(t.slot, -1) } else { (t.slot + n - 1) % n }; t.push(); cx.notify(); })))
+                    .child(self.btn("snext", "Nächster Slot", false).on_click(cx.listener(move |t, _, _, cx| { t.slot = if t.only_free { t.free_slot(t.slot, 1) } else { (t.slot + 1) % n }; t.push(); cx.notify(); })))
+                    .child(self.btn("sfree", if self.only_free { "Nur freie: an" } else { "Nur freie: aus" }, false).on_click(cx.listener(|t, _, _, cx| { t.only_free = !t.only_free; cx.notify(); })))
                     .child(self.btn("stest", if self.test { "Test aus" } else { "LED testen" }, true).on_click(cx.listener(|t, _, _, cx| { t.test = !t.test; t.push(); cx.notify(); })))
                     .child(self.btn("sassign", "Taste zuweisen", false).on_click(cx.listener(|t, _, _, cx| {
-                        if let Some(id) = t.sel { let s = t.slot; t.assign(id, s); t.status = format!("{id} → Slot {s}"); t.push(); } cx.notify(); })))))
+                        if let Some(id) = t.sel { let s = t.slot; t.assign(id, s); t.save_map(); t.status = format!("{} → LED {s} zugewiesen und gespeichert", t.key_label(id)); t.push(); } cx.notify(); })))))
             .child(div().text_size(sp(12.)).text_color(rgb(if progress.is_some() { OK } else { MUTED }))
                 .child(progress.unwrap_or_else(|| "„LED testen“ klicken, wenn du auf die Tastatur schaust. Manche Slots haben keine physische LED.".into())))
             .child(div().flex().justify_end().gap_2()

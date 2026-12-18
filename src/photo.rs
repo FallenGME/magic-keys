@@ -91,7 +91,7 @@ impl Studio {
                     .bg(linear_gradient(180., linear_color_stop(hi, 0.), linear_color_stop(lo, 1.)))
                     .when(k.join != 2, |f| f.child(self.legend(k, on, c, white))));
             if self.map.get(id).is_none() && k.join != 2 { e = e.border_1().border_color(rgb(0x8a5a30)); }
-            e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.paint(id, false); cx.notify(); }))
+            e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.press(id); cx.notify(); }))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, true); cx.notify(); }))
                 .on_mouse_move(cx.listener(move |t, ev: &MouseMoveEvent, _, cx| {
                     match ev.pressed_button { Some(MouseButton::Left) => t.paint(id, false), Some(MouseButton::Right) => t.paint(id, true), _ => return }

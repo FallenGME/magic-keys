@@ -3,8 +3,12 @@ use mlua::{Lua, LuaOptions, StdLib, Table};
 
 const ENGINE: &str = include_str!("../scripts/engine.lua.txt");
 
-pub const EFFECTS: [(&str, &str); 7] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
-    ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne")];
+pub const EFFECTS: [(&str, &str); 8] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
+    ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne"), ("event", "Ereignis")];
+
+pub const TRIGGERS: [(&str, &str); 6] = [("keydown", "Taste gedrückt"), ("keyup", "Taste losgelassen"), ("hold", "Taste gehalten"),
+    ("toggle", "Taste schaltet an/aus"), ("interval", "Alle paar Sekunden"), ("start", "Beim Start")];
+pub const TARGETS: [(&str, &str); 4] = [("self", "Diese Taste"), ("near", "Tasten in der Nähe"), ("row", "Ganze Reihe"), ("all", "Alle Tasten")];
 
 pub fn fx_label(fx: &str) -> &'static str {
     EFFECTS.iter().find(|e| e.0 == fx).map(|e| e.1).unwrap_or(if fx == "audiometer" { "Audio (simuliert)" } else { "Unbekannt" })
@@ -20,6 +24,10 @@ pub struct Layer {
     pub width: i32,
     pub split: bool,
     pub dur: String,       // short | medium | long
+    pub trigger: String,   // Ereignis: keydown | keyup | hold | toggle | interval | start
+    pub target: String,    // Ereignis: self | near | row | all
+    pub mode: String,      // Ereignis: fade (ausblenden) | solid (bleibt)
+    pub every: i32,        // Ereignis: Sekunden bei interval
     pub density: i32,
     pub boost: f64,
     pub cols: Vec<[u8; 4]>, // r,g,b, Deckkraft 0..100 (0 = transparent)
@@ -38,9 +46,10 @@ impl Layer {
             "ripple" => vec![[255, 255, 255, 100], [0, 128, 255, 0]],
             _ => vec![[255, 255, 255, 100]],
         };
-        Layer { fx: fx.into(), alpha: 100, start: if fx == "ripple" { "onkeypress" } else { "auto" }.into(), angle: 0,
+        Layer { fx: fx.into(), alpha: 100, start: if fx == "ripple" || fx == "event" { "onkeypress" } else { "auto" }.into(), angle: 0,
             speed: if fx == "ripple" { 20 } else { 5 }, width: if fx == "ripple" { 300 } else { 100 }, split: false, dur: "medium".into(),
-            density: 10, boost: 1.0, cols, stops: None, keys: None, ci: 0 }
+            density: 10, boost: 1.0, cols, stops: None, keys: None, ci: 0,
+            trigger: "keydown".into(), target: "self".into(), mode: "fade".into(), every: 3 }
     }
 
     pub fn uses(&self, what: &str) -> bool {
@@ -48,9 +57,10 @@ impl Layer {
             "speed" => matches!(self.fx.as_str(), "spectrum" | "wave" | "ripple" | "breathing"),
             "width" => matches!(self.fx.as_str(), "wave" | "ripple"),
             "angle" | "split" => self.fx == "wave",
-            "dur" => matches!(self.fx.as_str(), "reactive" | "starlight"),
+            "dur" => matches!(self.fx.as_str(), "reactive" | "starlight") || (self.fx == "event" && self.mode == "fade"),
             "density" => self.fx == "starlight",
-            "start" => self.fx == "ripple",
+            "start" => self.fx == "ripple" || (self.fx == "event" && matches!(self.trigger.as_str(), "keydown" | "keyup" | "hold" | "toggle")),
+            "event" => self.fx == "event",
             "boost" => self.fx == "audiometer",
             _ => false,
         }
@@ -61,8 +71,9 @@ fn lua_str(s: &str) -> String { format!("\"{}\"", s.replace('\\', "\\\\").replac
 
 fn layer_lua(l: &Layer) -> String {
     let cols: Vec<String> = l.cols.iter().map(|c| format!("{{{},{},{},{}}}", c[0], c[1], c[2], c[3])).collect();
-    let mut s = format!("{{fx={}, alpha={:.2}, start={}, angle={}, speed={}, width={}, split={}, dur={}, density={}, boost={:.2}, cols={{{}}}",
-        lua_str(&l.fx), l.alpha as f64 / 100.0, lua_str(&l.start), l.angle, l.speed, l.width, l.split, lua_str(&l.dur), l.density, l.boost, cols.join(","));
+    let mut s = format!("{{fx={}, alpha={:.2}, start={}, angle={}, speed={}, width={}, split={}, dur={}, density={}, boost={:.2}, trigger={}, target={}, mode={}, every={}, cols={{{}}}",
+        lua_str(&l.fx), l.alpha as f64 / 100.0, lua_str(&l.start), l.angle, l.speed, l.width, l.split, lua_str(&l.dur), l.density, l.boost,
+        lua_str(&l.trigger), lua_str(&l.target), lua_str(&l.mode), l.every, cols.join(","));
     if let Some(st) = &l.stops { s += &format!(", stops={{{}}}", st.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>().join(",")); }
     match &l.keys {
         Some(k) => s += &format!(", keys={{{}}}", k.iter().map(|k| lua_str(k)).collect::<Vec<_>>().join(",")),
@@ -110,6 +121,10 @@ pub fn parse(src: &str) -> Result<Vec<Layer>, String> {
         l.split = v.get::<Option<bool>>("split").ok().flatten().unwrap_or(false);
         if let Some(s) = v.get::<Option<String>>("start").ok().flatten() { l.start = s; }
         if let Some(s) = v.get::<Option<String>>("dur").ok().flatten() { l.dur = s; }
+        if let Some(s) = v.get::<Option<String>>("trigger").ok().flatten() { l.trigger = s; }
+        if let Some(s) = v.get::<Option<String>>("target").ok().flatten() { l.target = s; }
+        if let Some(s) = v.get::<Option<String>>("mode").ok().flatten() { l.mode = s; }
+        l.every = num("every", 3.0) as i32;
         if let Some(cs) = v.get::<Option<Table>>("cols").ok().flatten() {
             l.cols = cs.sequence_values::<Table>().filter_map(|c| c.ok()).map(|c| {
                 let g = |i: i64, d: f64| c.get::<Option<f64>>(i).ok().flatten().unwrap_or(d).clamp(0., 255.) as u8;

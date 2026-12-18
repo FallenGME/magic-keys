@@ -65,7 +65,7 @@ impl Studio {
     }
 
     fn choice(&self, cx: &mut Context<Self>, id: &'static str, label: &str, opts: &[(&'static str, &'static str)], cur: &str, set: fn(&mut Layer, &str)) -> Div {
-        let mut row = div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED)).child(div().w(sp(84.)).child(label.to_string()));
+        let mut row = div().flex().flex_wrap().items_center().gap_2().text_size(sp(12.)).text_color(rgb(MUTED)).child(div().w(sp(84.)).child(label.to_string()));
         for (i, (v, name)) in opts.iter().enumerate() {
             let v: &'static str = v;
             row = row.child(self.btn((id, i), name, cur == v).on_click(cx.listener(move |t, _, _, cx| { t.edit(|l| set(l, v)); cx.notify(); })));
@@ -120,7 +120,13 @@ impl Studio {
         if l.uses("dur") { p = p.child(self.choice(cx, "p_dur", "Dauer", &[("short", "Kurz"), ("medium", "Mittel"), ("long", "Lang")], &l.dur, |l, v| l.dur = v.into())); }
         if l.uses("density") { p = p.child(self.stepper(cx, "p_dens", "Dichte", format!("{}", l.density), |l, d| l.density = (l.density + d).clamp(1, 60), 2)); }
         if l.uses("start") {
-            p = p.child(self.choice(cx, "p_start", "Auslöser", &[("onkeypress", "Jede Taste"), ("onselectedkeypress", "Nur gewählte")], &l.start, |l, v| l.start = v.into()));
+            p = p.child(self.choice(cx, "p_start", "Welche Tasten", &[("onkeypress", "Jede Taste"), ("onselectedkeypress", "Nur gewählte")], &l.start, |l, v| l.start = v.into()));
+        }
+        if l.uses("event") {
+            p = p.child(self.choice(cx, "p_trig", "Wenn", &anim::TRIGGERS, &l.trigger, |l, v| l.trigger = v.into()));
+            p = p.child(self.choice(cx, "p_targ", "Dann leuchtet", &anim::TARGETS, &l.target, |l, v| l.target = v.into()));
+            p = p.child(self.choice(cx, "p_mode", "Verhalten", &[("fade", "Blendet aus"), ("solid", "Bleibt")], &l.mode, |l, v| l.mode = v.into()));
+            if l.trigger == "interval" { p = p.child(self.stepper(cx, "p_every", "Alle", format!("{} s", l.every), |l, d| l.every = (l.every + d).clamp(1, 60), 1)); }
         }
         if l.uses("boost") { p = p.child(self.stepper(cx, "p_boost", "Verstärkung", format!("{:.1}", l.boost), |l, d| l.boost = (l.boost + d as f64 / 10.0).clamp(0.5, 3.0), 1)); }
 

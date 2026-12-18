@@ -189,6 +189,37 @@ mod tests {
     }
 
     #[test]
+    fn ereignis_ebenen_reagieren() {
+        use crate::anim::{generate, Layer};
+        let l = crate::layout::build(crate::kb::Proto::Razer);
+        let ks: Vec<(String, f32, f32)> = l.keys.iter().map(|k| (k.id.to_string(), k.x + k.w / 2.0, k.y + k.h / 2.0)).collect();
+        let run = |trigger: &str, target: &str, mode: &str, f: &dyn Fn(&Script), check: &dyn Fn(usize, bool, bool)| {
+            let mut ev = Layer::new("event"); ev.trigger = trigger.into(); ev.target = target.into(); ev.mode = mode.into(); ev.every = 1;
+            let p = std::env::temp_dir().join(format!("rgbstudio_ev_{trigger}_{target}_{mode}.lua"));
+            std::fs::write(&p, generate(&[ev])).unwrap();
+            let s = Script::load(&p, &ks, (l.w, l.h), HashMap::new()).unwrap();
+            s.call("on_tick", 0.0).unwrap();
+            f(&s);
+            for _ in 0..3 { s.call("on_tick", 0.03).unwrap_or_else(|e| panic!("{trigger}: {e}")); }
+            let io = s.io.borrow();
+            let lit = io.frame.values().filter(|c| c.iter().any(|&v| v > 8)).count();
+            check(lit, io.frame.get("g").map_or(false, |c| c.iter().any(|&v| v > 8)), io.frame.get("h").map_or(false, |c| c.iter().any(|&v| v > 8)));
+        };
+        run("keydown", "self", "fade", &|s| s.call("on_key_down", "g").unwrap(), &|n, g, h| { assert_eq!(n, 1); assert!(g && !h); });
+        run("keydown", "all", "fade", &|s| s.call("on_key_down", "g").unwrap(), &|n, _, _| assert!(n > 60, "alle: {n}"));
+        run("keydown", "row", "fade", &|s| s.call("on_key_down", "g").unwrap(), &|n, g, h| { assert!(n > 5 && n < 30 && g && h, "row {n}"); });
+        run("keydown", "near", "fade", &|s| s.call("on_key_down", "g").unwrap(), &|n, g, _| assert!(g && n > 3 && n < 25, "near {n}"));
+        run("keyup", "self", "fade", &|s| { s.call("on_key_down", "g").unwrap(); s.call("on_key_up", "g").unwrap() }, &|n, g, _| assert!(g && n == 1));
+        run("hold", "self", "fade", &|s| s.call("on_key_down", "g").unwrap(), &|n, g, _| assert!(g && n == 1));
+        run("hold", "self", "fade", &|s| { s.call("on_key_down", "g").unwrap(); s.call("on_tick", 0.03).unwrap(); s.call("on_key_up", "g").unwrap() }, &|n, _, _| assert_eq!(n, 0));
+        run("toggle", "self", "fade", &|s| s.call("on_key_down", "g").unwrap(), &|n, g, _| assert!(g && n == 1));
+        run("toggle", "self", "fade", &|s| { s.call("on_key_down", "g").unwrap(); s.call("on_tick", 0.03).unwrap(); s.call("on_key_down", "g").unwrap() }, &|n, _, _| assert_eq!(n, 0));
+        run("start", "all", "fade", &|_| {}, &|n, _, _| assert!(n > 60));
+        run("interval", "all", "fade", &|s| { for _ in 0..40 { s.call("on_tick", 0.03).unwrap(); } }, &|n, _, _| assert!(n > 60));
+        run("keydown", "self", "solid", &|s| s.call("on_key_down", "g").unwrap(), &|n, g, _| assert!(g && n == 1));
+    }
+
+    #[test]
     fn set_get_und_farbformate() {
         let s = load("function on_tick(dt) leds.set('a', 10, 20, 300); leds.set('s', '#ff8000'); leds.set('d', {1,2,3}); leds.set('nix', 1,1,1) end").unwrap();
         s.call("on_tick", 0.0).unwrap();

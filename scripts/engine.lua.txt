@@ -3,6 +3,8 @@ local DAUER = { short = 0.6, medium = 1.2, long = 2.4 }
 local t, ids, pos, W, H = 0, nil, {}, 1, 1
 local state = {}                     -- pro Ebene: Reaktiv-Alter, Ringe, Sterne
 local pressed = {}
+local released = {}
+local held = {}
 
 local function lerp(a, b, k) return a + (b - a) * k end
 
@@ -45,12 +47,66 @@ local function init()
   ids = leds.keys()
   W, H = leds.size(); W = math.max(W, 1); H = math.max(H, 1)
   for _, k in ipairs(ids) do local x, y = leds.pos(k); pos[k] = { x, y } end
-  for i, L in ipairs(LAYERS) do state[i] = { age = {}, rings = {}, stars = {}, acc = 0 } end
+  for i, L in ipairs(LAYERS) do state[i] = { age = {}, rings = {}, stars = {}, acc = 0, on = {}, solid = {}, started = false } end
 end
 
 function on_key_down(key)
   if not ids then return end
   pressed[#pressed + 1] = key
+  held[key] = true
+end
+
+function on_key_up(key)
+  if not ids then return end
+  released[#released + 1] = key
+  held[key] = nil
+end
+
+-- Ereignis-Ebenen: welche Tasten leuchten, wenn "key" der Ausloeser ist
+local function targets(L, key)
+  local tg = L.target or 'self'
+  if tg == 'all' or not key then return ids end
+  if tg == 'row' then
+    local out = {}
+    for _, k in ipairs(ids) do if math.abs(pos[k][2] - pos[key][2]) < 0.45 then out[#out + 1] = k end end
+    return out
+  elseif tg == 'near' then
+    local out = {}
+    for _, k in ipairs(ids) do
+      if math.sqrt((pos[k][1] - pos[key][1]) ^ 2 + (pos[k][2] - pos[key][2]) ^ 2) <= 2.3 then out[#out + 1] = k end
+    end
+    return out
+  end
+  return { key }
+end
+
+local function fire(L, st, list)
+  for _, k in ipairs(list) do
+    if L.mode == 'solid' then st.solid[k] = true else st.age[k] = 0 end
+  end
+end
+
+local function event_tick(L, st, dt)
+  local trig = L.trigger or 'keydown'
+  local function pass(k) return L.start ~= 'onselectedkeypress' or inlayer(L, k) end
+  if trig == 'keydown' then
+    for _, k in ipairs(pressed) do if pass(k) then fire(L, st, targets(L, k)) end end
+  elseif trig == 'keyup' then
+    for _, k in ipairs(released) do if pass(k) then fire(L, st, targets(L, k)) end end
+  elseif trig == 'toggle' then
+    for _, k in ipairs(pressed) do
+      if pass(k) then for _, tk in ipairs(targets(L, k)) do st.on[tk] = not st.on[tk] end end
+    end
+  elseif trig == 'hold' then
+    st.hold = {}
+    for k in pairs(held) do if pass(k) then for _, tk in ipairs(targets(L, k)) do st.hold[tk] = true end end end
+  elseif trig == 'interval' then
+    st.acc = st.acc + dt
+    if st.acc >= (L.every or 3) then st.acc = 0; fire(L, st, ids) end
+  elseif trig == 'start' then
+    if not st.started then st.started = true; fire(L, st, ids) end
+  end
+  for k, a in pairs(st.age) do st.age[k] = a + dt end
 end
 
 local function layer_color(i, L, key, dt)
@@ -103,6 +159,15 @@ local function layer_color(i, L, key, dt)
       end
     end
     return br, bg, bb, best_a
+  elseif fx == 'event' then
+    local c1 = L.cols[1] or { 255, 255, 255, 100 }
+    if st.on[key] or st.solid[key] or (st.hold and st.hold[key]) then return c1[1], c1[2], c1[3], c1[4] / 100 end
+    local age = st.age[key]
+    if not age then return 0, 0, 0, 0 end
+    local u = age / (DAUER[L.dur or 'medium'] or 1.2)
+    if u >= 1 then return 0, 0, 0, 0 end
+    if #L.cols >= 2 then return grad(L, u) end
+    return c1[1], c1[2], c1[3], (c1[4] / 100) * (1 - u)
   elseif fx == 'audiometer' then
     local lvl = st.levels and st.levels[math.floor(pos[key][1] + 0.5)] or 0
     local h = 1 - y
@@ -165,9 +230,11 @@ function on_tick(dt)
         end
       end
     end
+    if L.fx == 'event' then event_tick(L, st, dt) end
     advance(i, L, dt)
   end
   pressed = {}
+  released = {}
   for _, key in ipairs(ids) do
     local r, g, b = 0, 0, 0
     for i, L in ipairs(LAYERS) do

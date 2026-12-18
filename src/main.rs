@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod anim;
 mod editor;
+mod hotkeys;
 mod kb;
 mod keys;
 mod layout;
@@ -95,6 +96,10 @@ struct Studio {
     colors: Vec<Rgb>,
     mcolors: [Rgb; 2],
     cur: Rgb,
+    bkeys: [Option<String>; 2], // Helligkeits-Tasten: [dunkler, heller]
+    bsel: Option<usize>,       // wartet auf einen Klick im Diagramm
+    just_bound: bool,
+    bright: u32, // globale Helligkeit in Prozent (Software-Skalierung der gesendeten Farben)
     rainbow: Option<f32>,
     menu: bool,
     modal: bool,
@@ -123,10 +128,12 @@ struct Studio {
 impl Studio {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, cands: vec![], others: vec![], layout: layout::build(Proto::Sino),
-            proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], rainbow: None,
+            proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
             scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now() };
+        s.load_bkeys();
+        hotkeys::start();
         s.set_proto(Proto::Sino);
         s.connect();
         updater::cleanup();
@@ -211,8 +218,11 @@ impl Studio {
     }
 
     fn push(&self) {
-        if let Some(k) = &self.kb { k.set(&self.frame()); }
-        if let Some(m) = &self.mouse { m.set(&self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse)); }
+        // Test/Auto-Scan immer volle Helligkeit, damit die einzelne LED sichtbar bleibt
+        let b = if self.test || self.auto.is_some() { 100 } else { self.bright };
+        let dim = |c: Rgb| -> Rgb { [(c[0] as u32 * b / 100) as u8, (c[1] as u32 * b / 100) as u8, (c[2] as u32 * b / 100) as u8] };
+        if let Some(k) = &self.kb { k.set(&self.frame().into_iter().map(dim).collect::<Vec<_>>()); }
+        if let Some(m) = &self.mouse { let mc = self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse); m.set(&[dim(mc[0]), dim(mc[1])]); }
     }
 
     fn key_color(&self, id: &str) -> Rgb {
@@ -228,6 +238,11 @@ impl Studio {
             self.kb = None; self.status = "Tastatur-Verbindung verloren – oben neu suchen".into(); dirty = true;
         }
         if self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) { self.mouse = None; dirty = true; }
+        for e in hotkeys::drain() {
+            self.bright = if e == hotkeys::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10) };
+            self.status = format!("Helligkeit {} %", self.bright);
+            self.push(); dirty = true;
+        }
         let u = self.upd.lock().unwrap().clone();
         if u != self.upd_seen {
             self.upd_seen = u.clone();
@@ -324,7 +339,30 @@ impl Studio {
     }
 
     // ---------- Malen ----------
+    // ---------- Helligkeits-Tasten ----------
+    fn load_bkeys(&mut self) {
+        let v: Option<Vec<Option<String>>> = std::fs::read_to_string(data_path("helligkeit_tasten.json")).ok().and_then(|s| serde_json::from_str(&s).ok());
+        if let Some(v) = v { for i in 0..2 { if let Some(Some(id)) = v.get(i) { self.apply_bkey(i, Some(id.clone())); } } }
+    }
+    fn apply_bkey(&mut self, which: usize, id: Option<String>) {
+        hotkeys::bind(which, id.as_deref().and_then(keys::vk_of).unwrap_or(0));
+        self.bkeys[which] = id;
+    }
+    fn bind_key(&mut self, id: &str) {
+        let Some(which) = self.bsel.take() else { return };
+        self.just_bound = true;
+        if keys::vk_of(id).is_none() { self.status = "Diese Taste ist für Windows nicht erkennbar (z. B. Fn) – bitte eine andere wählen".into(); return; }
+        let other = self.bkeys[1 - which].clone();
+        if other.as_deref() == Some(id) { self.status = "Heller und dunkler brauchen verschiedene Tasten".into(); return; }
+        self.apply_bkey(which, Some(id.to_string()));
+        let _ = std::fs::write(data_path("helligkeit_tasten.json"), serde_json::to_string(&self.bkeys).unwrap());
+        let label = self.layout.keys.iter().find(|k| k.id == id).map_or(id, |k| k.label);
+        self.status = format!("{} per Taste „{label}“", if which == hotkeys::UP { "Heller" } else { "Dunkler" });
+    }
+
     fn paint(&mut self, id: &'static str, clear: bool) {
+        if self.bsel.is_some() { if !clear { self.bind_key(id); } return; }
+        if self.just_bound { return; } // Ziehen nach dem Zuweisen soll nicht malen
         if self.script.is_some() { return; } // waehrend ein Skript laeuft, faerbt das Skript
         let Some(&s) = self.map.get(id) else { return };
         let c = if clear { [0; 3] } else { self.cur };
@@ -384,6 +422,8 @@ impl Studio {
             .hover(|s| s.bg(rgb(if primary { 0x4a80ff } else { 0x252a33 }))).child(label.to_string())
     }
 
+    fn key_label(&self, id: &str) -> String { self.layout.keys.iter().find(|k| k.id == id).map_or(id.to_string(), |k| k.label.to_string()) }
+
     fn keyboard(&self, cx: &mut Context<Self>, u: f32, modal: bool) -> Div {
         let lay = &self.layout;
         let mut d = div().relative().w(px(lay.w * u)).h(px(lay.h * u));
@@ -406,7 +446,7 @@ impl Studio {
                 if let (Some(s), false) = (slot, k.label.is_empty()) { e = e.child(div().text_size(px(8.)).opacity(0.7).child(format!("{s}"))); }
                 e = e.on_click(cx.listener(move |t, _, _, cx| { t.sel = Some(id); if let Some(&s) = t.map.get(id) { t.slot = s; if t.test { t.push(); } } cx.notify(); }));
             } else {
-                e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, false); cx.notify(); }))
+                e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.paint(id, false); cx.notify(); }))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, true); cx.notify(); }))
                     .on_mouse_move(cx.listener(move |t, ev: &MouseMoveEvent, _, cx| {
                         match ev.pressed_button { Some(MouseButton::Left) => t.paint(id, false), Some(MouseButton::Right) => t.paint(id, true), _ => return }
@@ -430,7 +470,7 @@ impl Studio {
         let label = if names.is_empty() { "Kein Gerät".to_string() } else { names.join(" + ") };
         div().flex().items_center().justify_between().px_5().py_3().border_b_1().border_color(rgb(LINE))
             .child(div().flex().items_center().gap_3()
-                .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child("RGB Studio"))
+                .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child("Magic Keys"))
                 .child(div().text_size(px(12.)).text_color(rgb(MUTED)).child("Per-Key-LEDs")))
             .child(div().flex().items_center().gap_3()
                 .child(div().flex().items_center().gap_1()
@@ -467,7 +507,7 @@ impl Studio {
                 .text_color(rgb(if usable { TEXT } else { MUTED })).when(usable, |d| d.cursor_pointer().hover(|s| s.bg(rgb(PANEL2))))
                 .child(div().w(px(16.)).text_color(rgb(OK)).child(if on { "✓" } else { "" }))
                 .child(div().flex_1().child(format!("{}{note}", c.name)))
-                .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(kind))
+                .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("{kind} · {}", c.proto.support())))
                 .on_click(cx.listener(move |t, _, _, cx| { if t.cands[i].model.is_some() { t.open(i); t.menu = false; cx.notify(); } })));
         }
         for o in &self.others {
@@ -482,7 +522,7 @@ impl Studio {
     }
 
     fn controls(&self, cx: &mut Context<Self>) -> Div {
-        let mut sw = div().flex().flex_wrap().gap_1().w(px(330.));
+        let mut sw = div().flex().flex_wrap().gap_1().w(px(250.));
         for (i, p) in PALETTE.iter().enumerate() {
             let c = *p;
             sw = sw.child(div().id(("sw", i)).size(px(26.)).rounded_md().bg(rgb(c)).border_1()
@@ -503,6 +543,19 @@ impl Studio {
                 .child(div().size(px(54.)).rounded_lg().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
                 .child(sw)
                 .child(div().flex().flex_col().gap_1().child(ch("R", 0, cx)).child(ch("G", 1, cx)).child(ch("B", 2, cx))))
+            .child(div().flex().flex_col().gap_1().text_size(px(12.)).text_color(rgb(MUTED))
+                .child(div().flex().items_center().gap_2()
+                    .child(div().w(px(62.)).child("Helligkeit"))
+                    .child(self.btn("brm", "−", false).on_click(cx.listener(|t, _, _, cx| { t.bright = t.bright.saturating_sub(10); t.push(); cx.notify(); })))
+                    .child(div().w(px(70.)).h(px(8.)).rounded_full().bg(rgb(LINE)).child(div().h_full().rounded_full().w(px(70. * self.bright as f32 / 100.)).bg(rgb(ACCENT))))
+                    .child(self.btn("brp", "+", false).on_click(cx.listener(|t, _, _, cx| { t.bright = (t.bright + 10).min(100); t.push(); cx.notify(); })))
+                    .child(div().w(px(36.)).child(format!("{} %", self.bright))))
+                .child(div().flex().gap_1()
+                    .child(self.btn("bdn", &match (self.bsel, &self.bkeys[0]) { (Some(0), _) => "Taste anklicken …".to_string(), (_, Some(k)) => format!("Dunkler: {}", self.key_label(k)), _ => "Dunkler: Taste wählen".into() }, self.bsel == Some(0))
+                        .on_click(cx.listener(|t, _, _, cx| { t.bsel = if t.bsel == Some(0) { None } else { Some(0) }; cx.notify(); })))
+                    .child(self.btn("bup", &match (self.bsel, &self.bkeys[1]) { (Some(1), _) => "Taste anklicken …".to_string(), (_, Some(k)) => format!("Heller: {}", self.key_label(k)), _ => "Heller: Taste wählen".into() }, self.bsel == Some(1))
+                        .on_click(cx.listener(|t, _, _, cx| { t.bsel = if t.bsel == Some(1) { None } else { Some(1) }; cx.notify(); }))))
+                .child(div().w(px(250.)).text_size(px(11.)).child("Software-Helligkeit: die gesendeten Farben werden skaliert (keine Hardware-Helligkeit). Button klicken, dann die Taste im Diagramm anklicken; sie wirkt danach auch im Hintergrund und behält ihre normale Funktion.")))
             .child(div().flex().flex_col().gap_2().items_end()
                 .child(div().flex().gap_2()
                     .child(self.btn("fillall", "Alle färben", false).on_click(cx.listener(|t, _, _, cx| { t.rainbow = None; let c = t.cur; for v in t.colors.iter_mut() { *v = c; } t.mcolors = [c; 2]; t.push(); cx.notify(); })))
@@ -512,10 +565,15 @@ impl Studio {
                 .child(div().flex().gap_2()
                     .child(self.btn("save", "Profil speichern", false).on_click(cx.listener(|t, _, _, cx| {
                         let v: Vec<String> = t.colors.iter().map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).collect();
-                        t.status = match std::fs::write(t.file("profil"), serde_json::to_string(&v).unwrap()) { Ok(_) => format!("Gespeichert: {}", t.file("profil")), Err(e) => format!("Fehler: {e}") };
+                        let doc = serde_json::json!({ "colors": v, "brightness": t.bright });
+                        t.status = match std::fs::write(t.file("profil"), serde_json::to_string(&doc).unwrap()) { Ok(_) => format!("Gespeichert: {}", t.file("profil")), Err(e) => format!("Fehler: {e}") };
                         cx.notify(); })))
                     .child(self.btn("load", "Laden", false).on_click(cx.listener(|t, _, _, cx| {
-                        let l: Option<Vec<String>> = std::fs::read_to_string(t.file("profil")).ok().and_then(|s| serde_json::from_str(&s).ok());
+                        let doc: Option<serde_json::Value> = std::fs::read_to_string(t.file("profil")).ok().and_then(|s| serde_json::from_str(&s).ok());
+                        // altes Format: reine Liste; neues Format: { colors, brightness }
+                        let (list, br) = match &doc { Some(serde_json::Value::Array(a)) => (Some(a.clone()), None), Some(o) => (o["colors"].as_array().cloned(), o["brightness"].as_u64()), None => (None, None) };
+                        if let Some(b) = br { t.bright = (b as u32).min(100); }
+                        let l: Option<Vec<String>> = list.map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect());
                         match l { Some(l) => { for (i, h) in l.iter().enumerate().take(NLED) { if let Ok(v) = u32::from_str_radix(h.trim_start_matches('#'), 16) { t.colors[i] = hex(v); } } t.rainbow = None; t.push(); t.status = "Profil geladen".into(); }
                             None => t.status = "Kein Profil gefunden".into() }
                         cx.notify(); })))
@@ -641,7 +699,7 @@ fn main() {
         let bounds = Bounds::centered(None, size(px(1360.), px(780.)), cx);
         cx.open_window(
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("RGB Studio".into()), ..Default::default() }), ..Default::default() },
+                titlebar: Some(TitlebarOptions { title: Some("Magic Keys".into()), ..Default::default() }), ..Default::default() },
             |window, cx| { let v = cx.new(|cx| Studio::new(cx)); let f = v.read(cx).focus.clone(); window.focus(&f, cx); v },
         ).detach_and_log_err(cx);
         cx.activate(true);

@@ -27,6 +27,13 @@ pub type Rgb = [u8; 3];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Proto { Sino, Razer, Mouse }
 
+/// Wie gut ein Geraet getestet ist (ehrliche Einstufung, keine Annahme).
+impl Proto {
+    pub fn support(self) -> &'static str {
+        match self { Proto::Razer => "Unterstützt", Proto::Sino => "Noch nicht getestet", Proto::Mouse => "Teilweise getestet" }
+    }
+}
+
 pub struct Candidate {
     pub path: CString,
     pub name: String,

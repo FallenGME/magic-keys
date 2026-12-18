@@ -3945,8 +3945,9 @@ dependencies = [
 
 [[package]]
 name = "rgb-studio"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
+ "embed-resource",
  "gpui",
  "gpui_platform",
  "hidapi",

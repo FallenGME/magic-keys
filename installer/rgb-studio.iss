@@ -5,7 +5,7 @@
 
 [Setup]
 AppId={{6D3A0B7E-5C1F-4E5B-9A52-7B1D2E0F4C11}
-AppName=RGB Studio
+AppName=Magic Keys
 AppVersion={#AppVersion}
 AppPublisher=FallenGME
 AppPublisherURL=https://github.com/FallenGME/rgb-studio
@@ -14,7 +14,8 @@ DefaultGroupName=RGB Studio
 PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\rgb-studio.exe
 OutputDir=..\target\installer
-OutputBaseFilename=RGB-Studio-Setup-{#AppVersion}
+SetupIconFile=..\assets\icon.ico
+OutputBaseFilename=Magic-Keys-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -32,12 +33,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 Source: "..\target\release\rgb-studio.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\RGB Studio"; Filename: "{app}\rgb-studio.exe"
-Name: "{group}\RGB Studio deinstallieren"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\RGB Studio"; Filename: "{app}\rgb-studio.exe"; Tasks: desktopicon
+Name: "{group}\Magic Keys"; Filename: "{app}\rgb-studio.exe"
+Name: "{group}\Magic Keys deinstallieren"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Magic Keys"; Filename: "{app}\rgb-studio.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\rgb-studio.exe"; Description: "{cm:LaunchProgram,RGB Studio}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\rgb-studio.exe"; Description: "{cm:LaunchProgram,Magic Keys}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 ; Reste der Selbst-Updates

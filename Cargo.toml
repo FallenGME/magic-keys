@@ -17,3 +17,6 @@ lto = "thin"
 codegen-units = 4
 panic = "abort"
 strip = true
+
+[build-dependencies]
+embed-resource = "3"

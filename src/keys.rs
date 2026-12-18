@@ -25,6 +25,9 @@ fn table() -> Vec<(i32, String)> {
     t
 }
 
+/// Windows-Tastencode zu einer Layout-Id (None = Taste nicht erkennbar, z. B. Fn).
+pub fn vk_of(id: &str) -> Option<u32> { table().into_iter().find(|(_, n)| n == id).map(|(vk, _)| vk as u32) }
+
 pub struct Poller { stop: Arc<AtomicBool>, pub events: Arc<Mutex<Vec<(String, bool)>>> }
 
 impl Poller {

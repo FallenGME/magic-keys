@@ -10,12 +10,12 @@ $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "C:\Program Files 
 if (-not $iscc) { throw "Inno Setup 6 nicht gefunden (winget install JRSoftware.InnoSetup)" }
 & $iscc "/DAppVersion=$ver" installer\rgb-studio.iss | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Installer-Build fehlgeschlagen" }
-$setup = "target\installer\RGB-Studio-Setup-$ver.exe"
+$setup = "target\installer\Magic-Keys-Setup-$ver.exe"
 $sum = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
 Set-Content -NoNewline -Path "target\release\rgb-studio.exe.sha256" -Value "$sum  rgb-studio.exe"
 $h = @{ Authorization = "Bearer $env:GITHUB_TOKEN"; "User-Agent" = "rgb-studio-release"; Accept = "application/vnd.github+json" }
 $rel = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$repo/releases" -Headers $h `
-  -Body (@{ tag_name = $tag; name = "RGB Studio $tag"; generate_release_notes = $true } | ConvertTo-Json)
+  -Body (@{ tag_name = $tag; name = "Magic Keys $tag"; generate_release_notes = $true } | ConvertTo-Json)
 foreach ($f in @($exe, "target\release\rgb-studio.exe.sha256", $setup)) {
   $name = Split-Path $f -Leaf
   Invoke-RestMethod -Method Post -Headers $h -ContentType "application/octet-stream" -InFile $f `

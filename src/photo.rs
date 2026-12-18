@@ -81,7 +81,8 @@ impl Studio {
             let (skirt, hi, lo) = if on { (mixc(c, [0, 0, 0], 0.55), mixc(c, [255, 255, 255], 0.86), fill(c)) } else { (rgb(off_skirt), rgb(off_hi), rgb(off_lo)) };
             let mut e = div().id(("pk", i)).absolute().left(px_(x)).top(px_(y)).w(px_(w)).h(px_(h)).rounded(px_(rad)).bg(skirt).cursor_pointer()
                 .child(div().absolute().left(px_(side)).right(px_(side)).top(px_(face_top)).bottom(px_(face_bot)).rounded(px_(rad - 1.))
-                    .bg(linear_gradient(180., linear_color_stop(hi, 0.), linear_color_stop(lo, 1.))));
+                    .bg(linear_gradient(180., linear_color_stop(hi, 0.), linear_color_stop(lo, 1.)))
+                    .when(k.join != 2, |f| f.child(self.legend(k, on, c, white))));
             if self.map.get(id).is_none() && k.join != 2 { e = e.border_1().border_color(rgb(0x8a5a30)); }
             e = e.on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.just_bound = false; t.paint(id, false); cx.notify(); }))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.paint(id, true); cx.notify(); }))
@@ -113,6 +114,33 @@ impl Studio {
         for &(x, y, w, h) in &wells { d = d.child(r(x - 9., y - 9., w + 18., h + 18.).rounded(p(8.)).bg(rgb(0x0a0a0b))); }
         // Status-LEDs zwischen Navigationsblock und Pfeiltasten
         for i in 0..5 { d = d.child(r(928. + 28.3 * i as f32, 250., 6., 6.).rounded_full().bg(rgb(if i == 3 { 0x5a5a60 } else { 0xe8e8ec }))); }
+        d
+    }
+
+    /// Beschriftung einer Taste: was sie gerade ausloest (Umbelegung, Kombination, Makro, aus) oder ihr normales Zeichen.
+    /// Bei Umbelegung steht das Original klein in der Ecke.
+    fn legend(&self, k: &layout::Key, on: bool, c: Rgb, white: bool) -> Div {
+        let bound = self.remaps.iter().find(|(x, _)| x == k.id).map(|(_, a)| match a {
+            store::Action::Disable => "–".to_string(),
+            store::Action::Remap(t) => self.key_label(t),
+            store::Action::Combo(ks) => ks.iter().map(|x| self.key_label(x)).collect::<Vec<_>>().join("+"),
+            store::Action::Macro(m) => m.clone(),
+        });
+        let text = bound.clone().unwrap_or_else(|| k.label.to_string());
+        let col_u = if on { if lum(c) > 150 { 0x16161a } else { 0xffffff } } else if white { 0x3a3a42 } else { 0xb4b4bc };
+        let col = rgb(col_u);
+        // Medientasten: Symbole statt Emoji-Zeichen
+        let media = match k.id { "mprev" => Some("icons/media-prev.svg"), "mplay" => Some("icons/media-play.svg"), "mnext" => Some("icons/media-next.svg"), "mmute" => Some("icons/media-mute.svg"), _ => None };
+        if let (Some(ic), None) = (media, &bound) {
+            return div().absolute().inset_0().flex().items_center().justify_center().child(icon(ic, if white { 16. } else { 13. }, col_u));
+        }
+        let n = text.chars().count();
+        let size = if white { 14. } else { 12. } - if n > 5 { 4. } else if n > 3 { 2.5 } else { 0. };
+        let mut d = div().absolute().inset_0().flex().items_center().justify_center().overflow_hidden().text_color(col).text_size(sp(size))
+            .when(bound.is_some(), |d| d.font_weight(FontWeight::SEMIBOLD)).child(text);
+        if bound.is_some() {
+            d = d.child(div().absolute().left(sp(3.)).top(sp(1.)).text_size(sp(if white { 9. } else { 8. })).opacity(0.65).child(k.label));
+        }
         d
     }
 }

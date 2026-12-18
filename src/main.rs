@@ -804,6 +804,10 @@ impl AssetSource for Assets {
             "icons/close.svg" => include_bytes!("../assets/icons/close.svg"),
             "icons/plus.svg" => include_bytes!("../assets/icons/plus.svg"),
             "icons/chevron.svg" => include_bytes!("../assets/icons/chevron.svg"),
+            "icons/media-prev.svg" => include_bytes!("../assets/icons/media-prev.svg"),
+            "icons/media-play.svg" => include_bytes!("../assets/icons/media-play.svg"),
+            "icons/media-next.svg" => include_bytes!("../assets/icons/media-next.svg"),
+            "icons/media-mute.svg" => include_bytes!("../assets/icons/media-mute.svg"),
             _ => return Ok(None),
         };
         Ok(Some(std::borrow::Cow::Borrowed(b)))

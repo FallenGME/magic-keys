@@ -30,6 +30,7 @@ pub enum MStep { Keys(Vec<u32>), Delay(u32) }
 #[derive(Clone, Debug)]
 pub enum Act { Swallow, Remap(u32), Run(Vec<MStep>) } // Kombination = Makro mit einem Schritt
 
+#[allow(dead_code)]
 pub const DOWN: usize = 0; // Helligkeit: dunkler
 pub const UP: usize = 1;   // heller
 static BOUND: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];

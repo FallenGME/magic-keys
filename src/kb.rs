@@ -16,6 +16,17 @@ const QUERY: [u8; 8] = [0x06, 0x82, 0x01, 0x00, 0x01, 0x00, 0x06, 0x00];
 const SINOWEALTH: u16 = 0x258A;
 const RAZER: u16 = 0x1532;
 const ROCCAT: u16 = 0x1E7D; // Kone Pro Air: Direktmodus, 2 LEDs (Protokoll wie in OpenRGB beschrieben)
+/// Bekannte Razer-Chroma-Tastaturen: (PID, Name, Zeilen, Spalten). Weitere Razer-Tastaturen werden automatisch erkannt (6x22 angenommen).
+/// Nur die Ornata V2 wurde auf echter Hardware geprueft; alle anderen gelten als "Noch nicht getestet".
+const RAZER_KB: &[(u16, &str, u8, u8)] = &[
+    (0x0203, "Razer BlackWidow Chroma", 6, 22), (0x0214, "Razer BlackWidow Ultimate 2016", 6, 22), (0x0221, "Razer BlackWidow Chroma V2", 6, 22),
+    (0x0228, "Razer BlackWidow Elite", 6, 22), (0x0241, "Razer BlackWidow 2019", 6, 22), (0x024E, "Razer BlackWidow V3", 6, 22),
+    (0x0258, "Razer BlackWidow V3 Mini", 5, 15), (0x0204, "Razer DeathStalker Chroma", 6, 22),
+    (0x0226, "Razer Huntsman Elite", 6, 22), (0x0227, "Razer Huntsman", 6, 22), (0x0243, "Razer Huntsman Tournament Edition", 6, 22),
+    (0x0257, "Razer Huntsman Mini", 5, 15), (0x0266, "Razer Huntsman V2 Analog", 6, 22),
+    (0x021F, "Razer Ornata Chroma", 6, 22), (0x022A, "Razer Cynosa Chroma", 6, 22), (0x025E, "Razer Cynosa V2", 6, 22),
+];
+const TRANSACTION_IDS: [u8; 9] = [0x1F, 0x3F, 0xFF, 0x9F, 0x2F, 0x4F, 0x6F, 0x7F, 0x08]; // je nach Modell verschieden: beim Scan durchprobiert
 const KNOWN: &[(u16, u16, &str, Proto)] = &[
     (0x258A, 0x017E, "ISY IGK-6500", Proto::Sino),
     (0x1532, 0x025D, "Razer Ornata V2", Proto::Razer),
@@ -29,8 +40,7 @@ pub enum Proto { Sino, Razer, Mouse }
 
 /// Faehigkeiten je Protokoll: (Funktion, Status, Hinweis). Status: Unterstützt / Teilweise unterstützt / Nicht unterstützt / Noch nicht getestet.
 impl Proto {
-    pub fn caps(self) -> Vec<(&'static str, &'static str, &'static str)> {
-        let tested = self.support();
+    pub fn caps(self, tested: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
         let mut v = match self {
             Proto::Mouse => vec![("Farben", tested, "2 Zonen: Mausrad und Logo")],
             _ => vec![("Farben pro Taste", tested, "direkte LED-Steuerung per USB")],
@@ -42,13 +52,6 @@ impl Proto {
     }
 }
 
-/// Wie gut ein Geraet getestet ist (ehrliche Einstufung, keine Annahme).
-impl Proto {
-    pub fn support(self) -> &'static str {
-        match self { Proto::Razer => "Unterstützt", Proto::Sino => "Noch nicht getestet", Proto::Mouse => "Teilweise getestet" }
-    }
-}
-
 pub struct Candidate {
     pub path: CString,
     pub name: String,
@@ -57,12 +60,16 @@ pub struct Candidate {
     pub strict: bool,      // Antwort exakt wie erwartet
     pub known: bool,
     pub key: (u16, u16),
+    pub status: &'static str, // ehrliche Einstufung: Unterstützt / Teilweise getestet / Noch nicht getestet
+    pub tid: u8,              // Razer: Transaction-ID, die das Geraet beantwortet
+    pub rows: u8,
+    pub cols: u8,
 }
 
 // ---------- Razer ----------
-fn razer_report(class: u8, cmd: u8, args: &[u8]) -> [u8; 91] {
+fn razer_report(tid: u8, class: u8, cmd: u8, args: &[u8]) -> [u8; 91] {
     let mut b = [0u8; 91]; // [0] = Report-ID 0, danach die 90 Byte des Razer-Reports
-    b[2] = 0x1F; // transaction id (Ornata V2)
+    b[2] = tid; // transaction id (Ornata V2: 0x1F)
     b[6] = args.len() as u8;
     b[7] = class;
     b[8] = cmd;
@@ -79,14 +86,14 @@ fn razer_send(dev: &HidDevice, rep: &[u8; 91]) -> Result<[u8; 91], String> {
     Ok(r)
 }
 
-fn razer_frame(dev: &HidDevice, colors: &[Rgb]) -> Result<(), String> {
-    for row in 0..6 {
-        let mut a = vec![0u8, 0, row as u8, 0, 21];
-        for col in 0..22 { a.extend_from_slice(&colors.get(col * 6 + row).copied().unwrap_or([0; 3])); }
+fn razer_frame(dev: &HidDevice, tid: u8, rows: u8, cols: u8, colors: &[Rgb]) -> Result<(), String> {
+    for row in 0..rows as usize {
+        let mut a = vec![0u8, 0, row as u8, 0, cols - 1];
+        for col in 0..cols as usize { a.extend_from_slice(&colors.get(col * 6 + row).copied().unwrap_or([0; 3])); }
         a.resize(0x47, 0);
-        razer_send(dev, &razer_report(0x0F, 0x03, &a))?;
+        razer_send(dev, &razer_report(tid, 0x0F, 0x03, &a))?;
     }
-    razer_send(dev, &razer_report(0x0F, 0x02, &[0, 0, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]))?; // Custom-Effekt anzeigen
+    razer_send(dev, &razer_report(tid, 0x0F, 0x02, &[0, 0, 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0]))?; // Custom-Effekt anzeigen
     Ok(())
 }
 
@@ -94,11 +101,21 @@ fn razer_frame(dev: &HidDevice, colors: &[Rgb]) -> Result<(), String> {
 /// Ok((Modell-ID, strikt, Rohantwort)): strikt = Antwort entspricht exakt dem bekannten Protokoll,
 /// sonst "lenient" = Geraet nimmt Feature-Reports an, antwortet aber anders (andere Firmware-Revision).
 fn probe(dev: &HidDevice, proto: Proto) -> Result<(u8, bool, String), String> {
-    if proto == Proto::Mouse { let _ = dev; return Ok((0, true, "(Maus: keine Abfrage, nur Direktmodus)".into())); }
-    if proto == Proto::Razer { // harmlos: Firmware-Version lesen
-        let r = razer_send(dev, &razer_report(0x00, 0x81, &[0, 0]))?;
-        let strict = r[1] == 0x02 && r[7] == 0x00 && r[8] == 0x81;
-        return Ok((r[9], strict, format!("{:02x?}", &r[..24])));
+    probe_tid(dev, proto).map(|(m, st, raw, _)| (m, st, raw))
+}
+
+/// Wie `probe`, liefert fuer Razer zusaetzlich die Transaction-ID, auf die das Geraet antwortet.
+fn probe_tid(dev: &HidDevice, proto: Proto) -> Result<(u8, bool, String, u8), String> {
+    if proto == Proto::Mouse { let _ = dev; return Ok((0, true, "(Maus: keine Abfrage, nur Direktmodus)".into(), 0)); }
+    if proto == Proto::Razer { // harmlos: Firmware-Version lesen, dabei die passende Transaction-ID finden
+        let mut first = None;
+        for tid in TRANSACTION_IDS {
+            let Ok(r) = razer_send(dev, &razer_report(tid, 0x00, 0x81, &[0, 0])) else { continue };
+            let strict = r[1] == 0x02 && r[7] == 0x00 && r[8] == 0x81;
+            if strict { return Ok((r[9], true, format!("tid 0x{tid:02X}: {:02x?}", &r[..24]), tid)); }
+            if first.is_none() { first = Some((r[9], format!("{:02x?}", &r[..24]))); }
+        }
+        return match first { Some((m, raw)) => Ok((m, false, raw, TRANSACTION_IDS[0])), None => Err("keine Antwort auf Razer-Abfrage".into()) };
     }
     let mut q = [0u8; SIZE];
     q[..8].copy_from_slice(&QUERY);
@@ -107,7 +124,7 @@ fn probe(dev: &HidDevice, proto: Proto) -> Result<(u8, bool, String), String> {
     r[0] = 0x06;
     let n = dev.get_feature_report(&mut r).map_err(|e| e.to_string())?;
     let strict = n >= 14 && r[..8] == QUERY;
-    Ok((r[13], strict, format!("{} Byte: {:02x?}", n, &r[..n.min(24)])))
+    Ok((r[13], strict, format!("{} Byte: {:02x?}", n, &r[..n.min(24)]), 0))
 }
 
 /// Listet alle HID-Interfaces auf und prueft vorsichtig, welche ein unterstuetztes Protokoll sprechen.
@@ -120,6 +137,7 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
         Err(e) => return (cands, vec![], format!("HID-Fehler: {e}")),
     };
     let mut kbs: Vec<((u16, u16), String)> = Vec::new();
+    let is_kb: Vec<(u16, u16)> = api.device_list().filter(|d| d.usage_page() == 1 && d.usage() == 6).map(|d| (d.vendor_id(), d.product_id())).collect();
     for d in api.device_list() {
         let (vid, pid) = (d.vendor_id(), d.product_id());
         if d.usage_page() == 1 && d.usage() == 6 && !kbs.iter().any(|k| k.0 == (vid, pid)) {
@@ -131,22 +149,27 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
         let known = KNOWN.iter().find(|k| k.0 == vid && k.1 == pid);
         let proto = match (vid, known) {
             (SINOWEALTH, _) if path.to_lowercase().contains("col06") || d.usage_page() >= 0xff00 => Proto::Sino,
-            (RAZER, Some(_)) if d.interface_number() == 2 => Proto::Razer, // Steuer-Interface (wie OpenRGB)
+            (RAZER, _) if d.interface_number() == 2 && (known.is_some() || RAZER_KB.iter().any(|k| k.0 == pid) || is_kb.contains(&(vid, pid))) => Proto::Razer, // Steuer-Interface (wie OpenRGB); jede Razer-Tastatur wird probiert
             (ROCCAT, Some(_)) if (pid == 0x2C8E && d.interface_number() == 2 && d.usage_page() == 0xFF00)
                 || (pid == 0x2C92 && d.interface_number() == 1 && d.usage_page() == 0xFF13) => Proto::Mouse,
             _ => continue,
         };
-        let name = known.map(|k| k.2.to_string())
-            .unwrap_or_else(|| format!("{} ({:04x}:{:04x})", d.product_string().unwrap_or("Sinowealth"), vid, pid));
-        let model = api.open_path(d.path()).map_err(|e| e.to_string()).and_then(|h| probe(&h, proto));
+        let rz = RAZER_KB.iter().find(|k| k.0 == pid).filter(|_| vid == RAZER);
+        let name = known.map(|k| k.2.to_string()).or_else(|| rz.map(|k| k.1.to_string()))
+            .unwrap_or_else(|| format!("{} ({:04x}:{:04x})", d.product_string().unwrap_or(if vid == RAZER { "Razer" } else { "Sinowealth" }), vid, pid));
+        let model = api.open_path(d.path()).map_err(|e| e.to_string()).and_then(|h| probe_tid(&h, proto));
+        let tid = model.as_ref().map_or(0x1F, |m| m.3);
+        let model = model.map(|(m, st, raw, _)| (m, st, raw));
         let _ = match &model { // (Mausmodelle: keine Abfrage)
             Ok((m, st, raw)) => writeln!(rep, "    -> {name}: {} Modell-/FW-Byte 0x{m:02X}{}\n       Antwort: {raw}",
                 if *st { "Protokoll antwortet exakt," } else { "antwortet ABWEICHEND (lenient-Modus)," },
-                if known.is_some() { "" } else { "  (NEU - ungetestet!)" }),
+                if known.is_some() || rz.is_some() { "" } else { "  (NEU - ungetestet!)" }),
             Err(e) => writeln!(rep, "    -> {name}: keine Antwort ({e})"),
         };
         let (m, st) = model.map_or((None, false), |(m, st, _)| (Some(m), st));
-        cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: known.is_some(), key: (vid, pid) });
+        let status = match (vid, pid) { (RAZER, 0x025D) => "Unterstützt", (ROCCAT, _) => "Teilweise getestet", _ => "Noch nicht getestet" };
+        let (rows, cols) = rz.map_or((6, 22), |k| (k.2, k.3));
+        cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: known.is_some() || rz.is_some(), key: (vid, pid), status, tid, rows, cols });
     }
     if !cands.iter().any(|c| c.model.is_some()) {
         rep.push_str("\nKeine unterstuetzte Tastatur gefunden.\n");
@@ -172,6 +195,7 @@ pub struct Kb {
     pub name: String,
     pub proto: Proto,
     pub nled: usize,
+    pub status: &'static str,
 }
 
 fn sino_frame(colors: &[Rgb]) -> [u8; SIZE] {
@@ -183,10 +207,10 @@ fn sino_frame(colors: &[Rgb]) -> [u8; SIZE] {
     b
 }
 
-fn send(dev: &HidDevice, proto: Proto, colors: &[Rgb]) -> bool {
+fn send(dev: &HidDevice, proto: Proto, geo: (u8, u8, u8), colors: &[Rgb]) -> bool {
     match proto {
         Proto::Sino => dev.send_feature_report(&sino_frame(colors)).is_ok(),
-        Proto::Razer => razer_frame(dev, colors).is_ok(),
+        Proto::Razer => razer_frame(dev, geo.0, geo.1, geo.2, colors).is_ok(),
         Proto::Mouse => { // 16 Byte, Direktmodus: [1]=0x10 [2]=0x10 [3]=0x0B [5]=9 [6..8]=Helligkeit [9]=Speed [10..]=RGB je LED
             let mut b = [0u8; 16];
             b[1] = 0x10; b[2] = 0x10; b[3] = 0x0B; b[5] = 0x09; b[6] = 0x64; b[7] = 0x64; b[8] = 0x64; b[9] = 0x0B;
@@ -201,6 +225,7 @@ impl Kb {
         let dev = HidApi::new().map_err(|e| e.to_string())?.open_path(&c.path).map_err(|e| e.to_string())?;
         probe(&dev, c.proto)?;
         let proto = c.proto;
+        let geo = (c.tid, c.rows, c.cols); // Razer: Transaction-ID und Matrixgroesse
         let frame = Arc::new(Mutex::new(Frame { colors: vec![[0; 3]; NLED], gen: 0 }));
         let (run, dead) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
         let th = {
@@ -212,17 +237,17 @@ impl Kb {
                     let (colors, gen) = { let g = frame.lock().unwrap(); (g.colors.clone(), g.gen) };
                     let keepalive = proto != Proto::Razer && last.elapsed() > Duration::from_millis(500);
                     if gen != sent || keepalive {
-                        if !send(&dev, proto, &colors) { dead.store(true, Relaxed); return; }
+                        if !send(&dev, proto, geo, &colors) { dead.store(true, Relaxed); return; }
                         sent = gen;
                         last = std::time::Instant::now();
                     }
                 }
                 // Razer bleibt sonst im letzten Frame: zurueck auf Spektrum-Effekt (Sino/Maus: Geraet schliessen reicht)
-                if proto == Proto::Razer { let _ = razer_send(&dev, &razer_report(0x0F, 0x02, &[0x01, 0x05, 0x03, 0, 0, 0])); }
+                if proto == Proto::Razer { let _ = razer_send(&dev, &razer_report(geo.0, 0x0F, 0x02, &[0x01, 0x05, 0x03, 0, 0, 0])); }
             })
         };
         let nled = match proto { Proto::Sino => SINO_NLED, Proto::Razer => NLED, Proto::Mouse => 2 };
-        Ok(Kb { frame, run, dead, th: Some(th), name: c.name.clone(), proto, nled })
+        Ok(Kb { frame, run, dead, th: Some(th), name: c.name.clone(), proto, nled, status: c.status })
     }
 
     pub fn set(&self, colors: &[Rgb]) {
@@ -238,5 +263,24 @@ impl Drop for Kb {
     fn drop(&mut self) {
         self.run.store(false, Relaxed);
         if let Some(t) = self.th.take() { let _ = t.join(); }
+    }
+}
+
+/// Billige Pruefsumme der angeschlossenen HID-Geraete (ohne etwas zu senden) - zum automatischen Erkennen von Ein-/Ausstecken.
+pub fn fingerprint() -> u64 {
+    let Ok(api) = HidApi::new() else { return 0 };
+    let mut v: Vec<(u16, u16, i32, u16)> = api.device_list().map(|d| (d.vendor_id(), d.product_id(), d.interface_number(), d.usage_page())).collect();
+    v.sort();
+    v.iter().fold(1469598103934665603u64, |h, x| (h ^ ((x.0 as u64) << 32 | (x.1 as u64) << 16 | (x.2 as u64 & 0xFF) << 8 | (x.3 as u64 & 0xFF))).wrapping_mul(1099511628211))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn scan_findet_angeschlossene_geraete() { // laeuft ohne Fenster; mit Hardware zeigt --nocapture die Erkennung
+        let (c, _, rep) = super::scan();
+        for x in &c { println!("{} | {} | model={:?} strict={} tid=0x{:02X} {}x{}", x.name, x.status, x.model, x.strict, x.tid, x.rows, x.cols); }
+        assert!(rep.starts_with("== HID-Scan"));
+        let _ = super::fingerprint();
     }
 }

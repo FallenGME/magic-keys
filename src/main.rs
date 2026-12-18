@@ -35,6 +35,7 @@ const OK: u32 = 0x4cc38a;
 const WARN: u32 = 0xe5946b;
 const PALETTE: [u32; 18] = [0xff0000, 0xff4000, 0xff8000, 0xffc000, 0xffff00, 0x80ff00, 0x00ff00, 0x00ff80, 0x00ffff,
     0x0080ff, 0x0000ff, 0x4000ff, 0x8000ff, 0xff00ff, 0xff0080, 0xffffff, 0x808080, 0x402000];
+static FINGERPRINT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const U: f32 = 40.0; // Tasteneinheit im Hauptfenster
 const UM: f32 = 33.0; // ... im LED-Check-Dialog
 
@@ -154,6 +155,7 @@ struct Studio {
     // Effekte
     emodal: bool,
     eff: fxpanel::Eff,
+    fp_seen: u64,
 }
 
 impl Studio {
@@ -166,9 +168,13 @@ impl Studio {
             set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], macros: vec![], fid: None, ftext: String::new(),
             cmodal: false, hsv: (0., 1., 1.), pmodal: false, pname: String::new(), aexe: String::new(), apps: vec![], fg_exe: String::new(),
             kmodal: false, ksel: None, kmode: keyedit::KMode::None, kpend: vec![], msel: None, mdelay: 100, paused: false,
-            emodal: false, eff: fxpanel::Eff::default() };
+            emodal: false, eff: fxpanel::Eff::default(), fp_seen: 0 };
         s.load_bkeys();
         input::start();
+        std::thread::spawn(|| loop { // Ein-/Ausstecken erkennen: alle paar Sekunden nur die Geraeteliste vergleichen, nichts senden
+            FINGERPRINT.store(kb::fingerprint(), std::sync::atomic::Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(2500));
+        });
         appwatch::start();
         layout::set_kind(layout::kind_from(&s.set.layout));
         s.set_proto(Proto::Sino);
@@ -240,6 +246,10 @@ impl Studio {
             None => msg.push(if others.is_empty() { "keine Tastatur gefunden".into() } else { "Tastatur erkannt, aber nicht unterstützt".into() }),
         }
         match best(true) { Some(Ok(k)) => { msg.push(format!("{} verbunden", k.name)); self.mouse = Some(k); } Some(Err(e)) => msg.push(format!("Maus-Fehler: {e}")), None => {} }
+        let caps: Vec<serde_json::Value> = [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten().map(|k| serde_json::json!({
+            "name": k.name, "status": k.status, "leds": k.nled,
+            "funktionen": k.proto.caps(k.status).iter().map(|c| serde_json::json!({ "name": c.0, "status": c.1, "hinweis": c.2 })).collect::<Vec<_>>() })).collect();
+        let _ = std::fs::write(data_path("geraete.json"), serde_json::to_string_pretty(&caps).unwrap_or_default()); // Gerätefähigkeiten merken
         self.cands = cands;
         self.others = others;
         self.status = msg.join("  ·  ");
@@ -298,6 +308,11 @@ impl Studio {
             self.bright = if e == input::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10) };
             self.status = format!("Helligkeit {} %", self.bright);
             self.push(); dirty = true;
+        }
+        let fp = FINGERPRINT.load(std::sync::atomic::Ordering::Relaxed);
+        if fp != 0 && fp != self.fp_seen && !self.modal && self.auto.is_none() {
+            if self.fp_seen != 0 { self.connect(); dirty = true; }
+            self.fp_seen = fp;
         }
         if let Some(exe) = appwatch::changed() { self.on_foreground(exe); dirty = true; }
         let u = self.upd.lock().unwrap().clone();
@@ -568,7 +583,7 @@ impl Studio {
                 .text_color(rgb(if usable { TEXT } else { MUTED })).when(usable, |d| d.cursor_pointer().hover(|s| s.bg(rgb(PANEL2))))
                 .child(div().w(px(16.)).text_color(rgb(OK)).child(if on { "✓" } else { "" }))
                 .child(div().flex_1().child(format!("{}{note}", c.name)))
-                .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("{kind} · {}", c.proto.support())))
+                .child(div().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("{kind} · {}", c.status)))
                 .on_click(cx.listener(move |t, _, _, cx| { if t.cands[i].model.is_some() { t.open(i); t.menu = false; cx.notify(); } })));
         }
         for o in &self.others {
@@ -577,7 +592,7 @@ impl Studio {
         list = list.child(div().h(px(1.)).my_1().bg(rgb(LINE)));
         for k in [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten() {
             list = list.child(div().px_3().pt_1().text_size(px(11.)).text_color(rgb(MUTED)).child(format!("Fähigkeiten – {}", k.name)));
-            for (f, st, note) in k.proto.caps() {
+            for (f, st, note) in k.proto.caps(k.status) {
                 let col = match st { "Unterstützt" => OK, "Nicht unterstützt" => WARN, _ => MUTED };
                 list = list.child(div().flex().items_center().gap_2().px_3().text_size(px(12.))
                     .child(div().w(px(150.)).child(f)).child(div().w(px(120.)).text_color(rgb(col)).child(st)).child(div().flex_1().text_size(px(10.)).text_color(rgb(MUTED)).child(note)));

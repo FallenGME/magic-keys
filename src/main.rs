@@ -25,6 +25,13 @@ const PALETTE: [u32; 18] = [0xff0000, 0xff4000, 0xff8000, 0xffc000, 0xffff00, 0x
 const U: f32 = 40.0; // Tasteneinheit im Hauptfenster
 const UM: f32 = 33.0; // ... im LED-Check-Dialog
 
+/// Nutzerdaten (Zuordnung, Profile, Scan-Log) liegen in %APPDATA%\RGB Studio - getrennt vom Programmordner
+fn data_path(name: &str) -> String {
+    let dir = std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("RGB Studio")).unwrap_or_else(|| ".".into());
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join(name).to_string_lossy().into_owned()
+}
+
 fn hex(c: u32) -> Rgb { [(c >> 16) as u8, (c >> 8) as u8, c as u8] }
 fn fill(c: Rgb) -> Rgba { rgb(((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32) }
 fn hsv(h: f32) -> Rgb {
@@ -77,7 +84,7 @@ impl Studio {
     }
 
     // ---------- Geraete ----------
-    fn file(&self, base: &str) -> String { format!("{base}_{}.json", if self.proto == Proto::Razer { "razer" } else { "isy" }) }
+    fn file(&self, base: &str) -> String { data_path(&format!("{base}_{}.json", if self.proto == Proto::Razer { "razer" } else { "isy" })) }
 
     fn set_proto(&mut self, p: Proto) {
         self.proto = p;
@@ -95,7 +102,7 @@ impl Studio {
         self.kb = None;
         self.mouse = None;
         let (cands, others, rep) = kb::scan();
-        let _ = std::fs::write("scan.txt", &rep);
+        let _ = std::fs::write(data_path("scan.txt"), &rep);
         let best = |mouse: bool| cands.iter().filter(|c| c.model.is_some() && (c.proto == Proto::Mouse) == mouse)
             .max_by_key(|c| (c.strict, c.known, c.key.1 == 0x2C92)).map(Kb::open); // Kabel vor Dongle
         let mut msg = vec![];

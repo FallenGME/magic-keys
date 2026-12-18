@@ -8,6 +8,12 @@ Kleine Per-Key-RGB-Steuerung für Windows, gebaut mit Rust und [GPUI](https://cr
 | ISY IGK-6500 (`258A:017E`) | Sinowealth, Report 6 | aus einem früheren Python-Tool übernommen, ungetestet |
 | ROCCAT Kone Pro Air (Kabel `1E7D:2C92`, Dongle `2C8E`) | Direktmodus, 2 LEDs | ungetestet |
 
+## Installation
+`RGB-Studio-Setup-<version>.exe` von der [Release-Seite](https://github.com/FallenGME/rgb-studio/releases/latest) laden und ausführen.
+Installiert wird pro Benutzer (kein Admin nötig) nach `%LOCALAPPDATA%\Programs\RGB Studio`, inklusive Startmenü-Eintrag und
+Deinstallation über „Apps & Features“. Einstellungen (LED-Zuordnung, Profile) liegen in `%APPDATA%\RGB Studio`.
+Alternativ geht auch die portable `rgb-studio.exe`.
+
 ## Bedienung
 - **Scannen** sucht angeschlossene Geräte; im Dropdown wählst du Tastatur und Maus.
 - Tasten per Klick/Ziehen färben, Rechtsklick = aus.
@@ -27,7 +33,7 @@ Rust 1.100.1 ist per `rust-toolchain.toml` festgelegt (GPUI 0.3 braucht ein neue
 cargo build --release
 ```
 
-Neue Version veröffentlichen: Version in `Cargo.toml` erhöhen, dann mit gesetztem `GITHUB_TOKEN` (Recht `repo`) `./release.ps1` ausführen.
+Neue Version veröffentlichen: Version in `Cargo.toml` erhöhen, dann mit gesetztem `GITHUB_TOKEN` (Recht `repo`) `./release.ps1` ausführen (braucht Inno Setup 6: `winget install JRSoftware.InnoSetup`).
 
 ## Quellen
 Die Protokolle stammen aus offener Dokumentation: [OpenRazer](https://github.com/openrazer/openrazer) und

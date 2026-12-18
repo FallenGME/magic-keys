@@ -22,6 +22,8 @@ pub const ZONES: [&str; 7] = ["Alle", "WASD", "QWERTZ", "Zahlenblock", "Pfeile",
 /// Anzeigename eines Presets: "03_regenbogen_welle.lua" -> "Regenbogen welle".
 pub fn preset_name(p: &std::path::Path) -> String {
     let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    // eigene Namen (Gross-/Kleinschreibung gewaehlt) unveraendert lassen, nur "_" -> Leerzeichen
+    if stem.chars().any(|c| c.is_uppercase()) { return stem.replace('_', " "); }
     let s = stem.trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches('_');
     let words: Vec<String> = s.split('_').filter(|w| !w.is_empty()).map(|w| { let mut c = w.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str()) }).collect();
     if words.is_empty() { stem } else { words.join(" ") }
@@ -40,14 +42,14 @@ impl Studio {
         if self.amodal || self.emodal || self.smodal { 3 } else if self.kmodal { 4 } else { self.sect }
     }
 
-    /// Unter-Tab im Animation-Tab: 0 Effekte, 1 Animation-Presets, 2 Editor
-    pub fn anim_sub(&self) -> u8 { if self.emodal { 0 } else if self.smodal { 1 } else { 2 } }
+    /// Unter-Tab im Animation-Tab: 0 Effekte, 1 Animation Library, 2 Meine Animationen, 3 Editor
+    pub fn anim_sub(&self) -> u8 { if self.emodal { 0 } else if self.smodal { if self.amine { 2 } else { 1 } } else { 3 } }
 
     pub fn set_anim_sub(&mut self, n: u8) {
         self.emodal = false; self.smodal = false; self.amodal = false; self.kmodal = false; self.menu = false;
         match n {
             0 => self.emodal = true,
-            1 => { self.refresh_scripts(); self.smodal = true; }
+            1 | 2 => { self.refresh_scripts(); self.smodal = true; self.amine = n == 2; self.rname = None; self.sdel = None; }
             _ => self.editor_open(),
         }
     }
@@ -211,7 +213,7 @@ impl Studio {
     fn anim_page(&self, cx: &mut Context<Self>) -> Div {
         let sub = self.anim_sub();
         let mut tabs = div().flex().flex_wrap().gap_1();
-        for (i, name) in ["Effekte", "Animation-Presets", "Editor"].into_iter().enumerate() {
+        for (i, name) in ["Effekte", "Animation Library", "Meine Animationen", "Editor"].into_iter().enumerate() {
             let n = i as u8;
             tabs = tabs.child(self.btn(("asub", i), name, sub == n).on_click(cx.listener(move |t, _, _, cx| { t.set_anim_sub(n); cx.notify(); })));
         }
@@ -222,10 +224,10 @@ impl Studio {
             None => "Keine Animation aktiv".into(),
         };
         let preview = match self.device_photo() {
-            Some(ph) => self.photo_keyboard(cx, &ph, kb_width(&ph, if sub == 2 { 210. } else { 180. }), if sub == 2 { photo::KbMode::Layer } else { photo::KbMode::View }),
+            Some(ph) => self.photo_keyboard(cx, &ph, kb_width(&ph, if sub == 3 { 210. } else { 180. }), if sub == 3 { photo::KbMode::Layer } else { photo::KbMode::View }),
             None => self.chassis(self.keyboard(cx, 30., false), 30.),
         };
-        let body = match sub { 0 => self.effects_panel(cx), 1 => self.scripts_panel(cx), _ => self.editor_panel(cx) };
+        let body = match sub { 0 => self.effects_panel(cx), 1 => self.scripts_panel(cx, false), 2 => self.scripts_panel(cx, true), _ => self.editor_panel(cx) };
         div().flex().flex_col().gap_4()
             .child(div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL))
                 .child(div().flex().flex_wrap().items_center().justify_between().gap_2()
@@ -233,7 +235,7 @@ impl Studio {
                     .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(if self.script.is_some() { OK } else { MUTED }))
                         .child(div().size(sp(8.)).rounded_full().bg(rgb(if self.script.is_some() { OK } else { LINE }))).child(status)))
                 .child(div().flex().justify_center().child(preview))
-                .when(sub == 2, |d| d.child(div().text_size(sp(11.)).text_color(rgb(MUTED)).text_center()
+                .when(sub == 3, |d| d.child(div().text_size(sp(11.)).text_color(rgb(MUTED)).text_center()
                     .child("Tasten anklicken nimmt sie in die gewählte Ebene auf oder heraus. Blau umrandet = gehört zur Ebene, blass = nicht."))))
             .child(body)
     }

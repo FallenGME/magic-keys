@@ -5,7 +5,7 @@ Kleine Per-Key-RGB-Steuerung für Windows, gebaut mit Rust und [GPUI](https://cr
 | Gerät | Protokoll | Stand |
 |---|---|---|
 | Razer Ornata V2 (`1532:025d`) | Razer Chroma (Extended Matrix) | Gerät antwortet korrekt, LED-Slots per Auto-Scan prüfen |
-| ISY IGK-6500 (`258A:017E`) | Sinowealth, Report 6 | aus einem früheren Python-Tool übernommen, ungetestet |
+| ISY IGK-6500 (`258A:017E`) | Sinowealth, Report 6 | getestet: Farben pro Taste, Effekte und Helligkeit (per Software) |
 | ROCCAT Kone Pro Air (Kabel `1E7D:2C92`, Dongle `2C8E`) | Direktmodus, 2 LEDs | ungetestet |
 
 ## Installation
@@ -17,6 +17,10 @@ Alternativ geht auch die portable `rgb-studio.exe`.
 ## Bedienung
 - **Scannen** sucht angeschlossene Geräte; im Dropdown wählst du Tastatur und Maus.
 - Tasten per Klick/Ziehen färben, Rechtsklick = aus.
+- **Animation**: Effekte, die mitgelieferte **Animation Library** (u. a. umgesetzte Razer-Chroma-Effekte), **Meine Animationen**
+  (eigene speichern, umbenennen, löschen, Lua-Code öffnen) und der **Editor** zum Bauen ohne Code. Formen aus Chroma-Effekten
+  werden auf kleinere Tastaturen übertragen. Das Audio-Meter zeigt den echten Pegel dessen, was Windows gerade abspielt
+  (WASAPI-Loopback, startet nur, wenn eine Animation es nutzt; kein Mikrofon, nichts wird gespeichert).
 - **LED-Positionen prüfen**: Slot testen und Tasten zuweisen, oder **Auto-Scan** (die leuchtende Taste drücken).
   Die Zuordnung wird in `map_<gerät>.json` neben der Exe gespeichert.
 

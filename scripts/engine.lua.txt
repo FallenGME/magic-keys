@@ -1,4 +1,4 @@
--- ===== Mini-Engine fuer Chroma-Ebenen (static, spectrum, wave, reactive, ripple, starlight, audiometer) =====
+-- ===== Mini-Engine fuer Chroma-Ebenen (static, breathing, spectrum, wave, colorwheel, reactive, ripple, starlight, audiometer, event) =====
 local DAUER = { short = 0.6, medium = 1.2, long = 2.4 }
 local t, ids, pos, W, H = 0, nil, {}, 1, 1
 local state = {}                     -- pro Ebene: Reaktiv-Alter, Ringe, Sterne
@@ -40,8 +40,46 @@ end
 
 local function inlayer(L, key)
   if L.bg then return true end
-  L.set = L.set or (function() local m = {}; for _, k in ipairs(L.keys) do m[k] = true end; return m end)()
+  if not L.set then
+    local m = {}
+    if L.fit and leds.ref and ids then
+      -- Form aus einer Vorlage (Razer-Volltastatur) auf diese Tastatur uebertragen: eine Taste gehoert zur Ebene,
+      -- wenn die Vorlagen-Taste an derselben relativen Stelle dazugehoert. Auf der Vorlage selbst aendert sich nichts.
+      local want = {}
+      for _, k in ipairs(L.keys) do want[k] = true end
+      local ref, rw, rh = leds.ref()
+      for _, k in ipairs(ids) do
+        local x, y = pos[k][1] / W, pos[k][2] / H
+        local best, bd = nil, 1e9
+        for rk, p in pairs(ref) do
+          local d = (p[1] / rw - x) ^ 2 + (p[2] / rh - y) ^ 2
+          if d < bd then best, bd = rk, d end
+        end
+        if best and want[best] then m[k] = true end
+      end
+    else
+      for _, k in ipairs(L.keys) do m[k] = true end
+    end
+    L.set = m
+  end
   return L.set[key]
+end
+
+-- Ebenen, die erst per Tastendruck starten (start ~= auto) und mit once=true nach einem Durchlauf enden
+local GATED = { static = true, breathing = true, spectrum = true, wave = true, colorwheel = true, starlight = true, audiometer = true }
+local function gated(L) return GATED[L.fx] and L.start ~= nil and L.start ~= 'auto' end
+
+-- Sekunden, bis eine Welle einmal ueber alle Tasten der Ebene gelaufen ist
+local function wave_span(L)
+  local a = math.rad(L.angle); local dx, dy = math.cos(a), math.sin(a); local m = 0
+  for _, k in ipairs(ids) do
+    if inlayer(L, k) then
+      local px = pos[k][1] / W
+      if L.split then px = math.abs(px - 0.5) * 2 end
+      m = math.max(m, (px * dx + pos[k][2] / H * dy * 0.6) * 100 / L.width)
+    end
+  end
+  return (m + 1) * 40 / math.max(1, L.speed)
 end
 
 local function init()
@@ -113,6 +151,11 @@ end
 local function layer_color(i, L, key, dt)
   local fx, st = L.fx, state[i]
   local x, y = pos[key][1] / W, pos[key][2] / H
+  local t = t
+  if gated(L) then
+    if not st.run then return 0, 0, 0, 0 end
+    t = st.run                          -- eigene Zeit ab dem ausloesenden Tastendruck
+  end
   if fx == 'static' then
     local c = L.cols[1] or { 0, 0, 0, 0 }
     return c[1], c[2], c[3], c[4] / 100
@@ -130,8 +173,25 @@ local function layer_color(i, L, key, dt)
     local px = x
     if L.split then px = math.abs(x - 0.5) * 2 end
     local proj = (px * dx + y * dy * 0.6)
+    if (L.pause or 0) > 0 and not gated(L) then  -- Durchlauf, dann Pause (Sekunden), dann von vorn
+      st.span = st.span or wave_span(L)
+      t = t % (st.span + L.pause)
+      if t > st.span then return 0, 0, 0, 0 end
+      local u = proj * 100 / L.width - t * L.speed / 40 + 1
+      if u < 0 or u > 1 then return 0, 0, 0, 0 end
+      return grad(L, u)
+    end
+    if L.once then                      -- ein einzelner Durchlauf: die Welle laeuft einmal ueber die Ebene
+      local u = proj * 100 / L.width - t * L.speed / 40 + 1
+      if u < 0 or u > 1 then return 0, 0, 0, 0 end
+      return grad(L, u)
+    end
     local u = (proj * 100 / L.width - t * L.speed / 40) % 1
     return grad(L, u)
+  elseif fx == 'colorwheel' then
+    local cx, cy = (L.cx or 0.5) * W, (L.cy or 0.5) * H
+    local a = math.atan(pos[key][2] - cy, pos[key][1] - cx) / (2 * math.pi)
+    return grad(L, (a + t * L.speed / 100) % 1)
   elseif fx == 'reactive' then
     local age = st.age[key]
     if not age then return 0, 0, 0, 0 end
@@ -206,11 +266,26 @@ local function advance(i, L, dt)
       end
     end
   elseif L.fx == 'audiometer' then
+    -- echter Pegel: Frequenzbaender von dem, was Windows gerade abspielt (tief links, hoch rechts); Stille = aus
     st.levels = st.levels or {}
-    for c = 0, math.floor(W) + 1 do
-      local target = 0.5 + 0.5 * math.sin(t * (2 + (c % 5) * 0.7) + c * 1.3) * math.sin(t * 0.9 + c)
-      local boost = L.boost or 1
-      st.levels[c] = lerp(st.levels[c] or 0, math.max(0, math.min(1, target * boost)), math.min(1, dt * 10))
+    local n = math.floor(W) + 1
+    for c = 0, n do
+      local v = (audio and audio.band) and audio.band(c / n) or 0
+      st.levels[c] = math.max(0, math.min(1, v * (L.boost or 1)))
+    end
+  end
+  if gated(L) then
+    for _, k in ipairs(pressed) do
+      if L.start == 'onkeypress' or inlayer(L, k) then st.run = 0 end
+    end
+    if st.run then
+      st.run = st.run + dt
+      if L.once then
+        if not st.span then             -- Dauer eines Durchlaufs
+          st.span = L.fx == 'wave' and wave_span(L) or 40 / math.max(1, L.speed)
+        end
+        if st.run > st.span then st.run = nil end
+      end
     end
   end
 end

@@ -58,7 +58,7 @@ impl Studio {
             _ => {}
         }
     }
-    fn field_commit(&mut self, id: &'static str) { if id == "mname" { self.rebuild_input(); self.save_active(); } }
+    fn field_commit(&mut self, id: &'static str) { if id == "mname" { self.rebuild_input(); self.save_active(); } else if id == "rname" { self.rename_commit(); } }
 
     pub fn color_panel(&self, cx: &mut Context<Self>) -> Div {
         let (h, _, _) = self.hsv;

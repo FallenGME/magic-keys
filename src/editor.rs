@@ -43,11 +43,11 @@ impl Studio {
     fn editor_save(&mut self) {
         let dir = scripts_dir();
         let name = if self.aname.is_empty() {
-            (1..).map(|i| format!("eigene_animation_{i}")).find(|n| !dir.join(format!("{n}.lua")).exists()).unwrap()
+            (1..).map(|i| format!("Eigene_Animation_{i}")).find(|n| !dir.join(format!("{n}.lua")).exists()).unwrap()
         } else { self.aname.clone() };
         let p = dir.join(format!("{name}.lua"));
         match std::fs::write(&p, anim::generate(&self.alayers)) {
-            Ok(_) => { self.aname = name.clone(); self.refresh_scripts(); self.start_script(&p); self.amsg = (format!("Als Preset „{}“ gespeichert", pages::preset_name(&p)), false); }
+            Ok(_) => { self.aname = name.clone(); self.refresh_scripts(); self.start_script(&p); self.amsg = (format!("„{}“ in „Meine Animationen“ gespeichert", pages::preset_name(&p)), false); }
             Err(e) => self.amsg = (format!("Speichern fehlgeschlagen: {e}"), true),
         }
     }
@@ -124,11 +124,21 @@ impl Studio {
         if l.uses("speed") { p = p.child(self.stepper(cx, "p_speed", "Tempo", format!("{}", l.speed), |l, d| l.speed = (l.speed + d).clamp(0, 40), 1)); }
         if l.uses("width") { p = p.child(self.stepper(cx, "p_width", "Breite", format!("{} %", l.width), |l, d| l.width = (l.width + d).clamp(20, 600), 20)); }
         if l.uses("angle") { p = p.child(self.stepper(cx, "p_angle", "Richtung", format!("{}°", l.angle), |l, d| l.angle = (l.angle + d).rem_euclid(360), 15)); }
+        if l.uses("pause") { p = p.child(self.stepper(cx, "p_pause", "Pause", if l.pause == 0 { "keine".into() } else { format!("{} s", l.pause) }, |l, d| l.pause = (l.pause + d).clamp(0, 30), 1)); }
         if l.uses("split") {
             p = p.child(self.choice(cx, "p_split", "Spiegeln", &[("false", "Aus"), ("true", "Von der Mitte")], if l.split { "true" } else { "false" }, |l, v| l.split = v == "true"));
         }
         if l.uses("dur") { p = p.child(self.choice(cx, "p_dur", "Dauer", &[("short", "Kurz"), ("medium", "Mittel"), ("long", "Lang")], &l.dur, |l, v| l.dur = v.into())); }
         if l.uses("density") { p = p.child(self.stepper(cx, "p_dens", "Dichte", format!("{}", l.density), |l, d| l.density = (l.density + d).clamp(1, 60), 2)); }
+        if l.uses("launch") {
+            p = p.child(self.choice(cx, "p_launch", "Start", &[("auto", "Sofort"), ("onkeypress", "Bei jeder Taste"), ("onselectedkeypress", "Bei gewählter Taste")], &l.start, |l, v| l.start = v.into()));
+        }
+        if l.uses("once") {
+            p = p.child(self.choice(cx, "p_once", "Ablauf", &[("false", "Läuft dann weiter"), ("true", "Einmal pro Druck")], if l.once { "true" } else { "false" }, |l, v| l.once = v == "true"));
+        }
+        if l.fit && l.keys.is_some() {
+            p = p.child(self.choice(cx, "p_fit", "Tastenform", &[("true", "An Tastatur anpassen"), ("false", "Genau diese Tasten")], "true", |l, v| l.fit = v == "true"));
+        }
         if l.uses("start") {
             p = p.child(self.choice(cx, "p_start", "Welche Tasten", &[("onkeypress", "Jede Taste"), ("onselectedkeypress", "Nur gewählte")], &l.start, |l, v| l.start = v.into()));
         }
@@ -213,11 +223,11 @@ impl Studio {
         for (i, p) in self.scripts.iter().enumerate() {
             if std::fs::read_to_string(p).map_or(true, |s| !s.contains("local LAYERS")) { continue; }
             let p2 = p.clone();
-            let name = p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let name = pages::preset_name(p);
             lib = lib.child(self.btn(("alib", i), &name, false).on_click(cx.listener(move |t, _, _, cx| { t.editor_load(&p2); cx.notify(); })));
         }
         let big = self.device_photo().is_some(); // Tasten waehlt man dann oben auf der grossen Tastatur
-        let title = if self.aname.is_empty() { "Neues Preset".to_string() } else { format!("Preset: {}", pages::preset_name(Path::new(&self.aname))) };
+        let title = if self.aname.is_empty() { "Neue Animation".to_string() } else { format!("Meine Animation: {}", pages::preset_name(Path::new(&self.aname))) };
         let panel = div().p_4().bg(rgb(PANEL)).flex().flex_col().gap_3()
             .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title))
             .child(div().flex().flex_wrap().gap_5().items_start()
@@ -229,13 +239,13 @@ impl Studio {
                         .child(self.btn("kall", "Alle", false).on_click(cx.listener(|t, _, _, cx| { t.edit(|l| l.keys = None); cx.notify(); })))
                         .child(self.btn("knone", "Keine", false).on_click(cx.listener(|t, _, _, cx| { t.edit(|l| l.keys = Some(vec![])); cx.notify(); }))))
                 } else { self.key_picker(cx) }))
-            .child(div().flex().flex_wrap().items_center().gap_2().child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Preset laden:")).child(lib))
+            .child(div().flex().flex_wrap().items_center().gap_2().child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Laden:")).child(lib))
             .child(div().flex().flex_wrap().items_center().justify_between().gap_2()
                 .child(div().text_size(sp(12.)).text_color(rgb(if self.amsg.1 { WARN } else { OK })).child(self.amsg.0.clone()))
                 .child(div().flex().flex_wrap().gap_2()
                     .child(self.btn("anew", "Neu", false).on_click(cx.listener(|t, _, _, cx| { t.alayers = vec![Layer::new("wave")]; t.asel = 0; t.aname.clear(); t.editor_apply(); cx.notify(); })))
                     .child(self.btn("astop", "Vorschau stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); t.amsg = ("Vorschau gestoppt".into(), false); cx.notify(); })))
-                    .child(self.btn("asave", "Als Preset speichern", true).on_click(cx.listener(|t, _, _, cx| { t.editor_save(); cx.notify(); })))));
+                    .child(self.btn("asave", if self.aname.is_empty() { "In „Meine Animationen“ speichern" } else { "Speichern" }, true).on_click(cx.listener(|t, _, _, cx| { t.editor_save(); cx.notify(); })))));
         self.host(panel)
     }
 }

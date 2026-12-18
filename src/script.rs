@@ -19,6 +19,10 @@ pub struct Io {
     pub size: (f32, f32),
     pub down: HashSet<String>,
     pub log: Vec<String>,
+    pub want_audio: bool,          // Skript hat audio.* benutzt -> Loopback starten
+    pub audio_ok: bool,
+    pub audio_level: f32,
+    pub audio_bands: Vec<f32>,
 }
 
 pub struct Script {
@@ -28,6 +32,9 @@ pub struct Script {
     pub path: PathBuf,
     mtime: Option<SystemTime>,
     deadline: Rc<Cell<Instant>>,
+    audio: RefCell<Option<crate::audio::Audio>>,
+    audio_failed: Cell<bool>,
+    last_audio: Cell<Instant>,
 }
 
 fn num(v: &Value) -> Option<f64> {
@@ -95,6 +102,13 @@ impl Script {
             leds.set("pos", lua.create_function(move |_, k: String| Ok(i.borrow().pos.get(&k).copied().unwrap_or((0.0, 0.0)))).map_err(e)?).map_err(e)?;
             let i = io.clone();
             leds.set("size", lua.create_function(move |_, ()| Ok(i.borrow().size)).map_err(e)?).map_err(e)?;
+            // Vorlage fuer "fit"-Ebenen: Tastenmitten der Razer-Volltastatur (id -> {x, y}), Breite, Hoehe
+            leds.set("ref", lua.create_function(|lua, ()| {
+                let (keys, w, h) = crate::layout::reference();
+                let t = lua.create_table()?;
+                for (id, x, y) in keys { t.set(id, vec![x, y])?; }
+                Ok((t, w, h))
+            }).map_err(e)?).map_err(e)?;
             g.set("leds", leds).map_err(e)?;
 
             let mouse = lua.create_table().map_err(e)?;
@@ -109,6 +123,23 @@ impl Script {
             let i = io.clone();
             kbd.set("is_down", lua.create_function(move |_, k: String| Ok(i.borrow().down.contains(&k))).map_err(e)?).map_err(e)?;
             g.set("keyboard", kbd).map_err(e)?;
+
+            // Echter Audio-Pegel (was Windows gerade abspielt); 0, solange nichts laeuft oder kein Loopback moeglich ist
+            let au = lua.create_table().map_err(e)?;
+            let i = io.clone();
+            au.set("level", lua.create_function(move |_, ()| { let mut io = i.borrow_mut(); io.want_audio = true; Ok(io.audio_level) }).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            au.set("band", lua.create_function(move |_, f: f64| {
+                let mut io = i.borrow_mut(); io.want_audio = true;
+                let b = &io.audio_bands;
+                if b.is_empty() { return Ok(0.0); }
+                let x = f.clamp(0.0, 1.0) * (b.len() - 1) as f64;
+                let (j, k) = (x.floor() as usize, x.fract());
+                Ok(b[j] as f64 * (1.0 - k) + b[(j + 1).min(b.len() - 1)] as f64 * k)
+            }).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            au.set("available", lua.create_function(move |_, ()| { let mut io = i.borrow_mut(); io.want_audio = true; Ok(io.audio_ok) }).map_err(e)?).map_err(e)?;
+            g.set("audio", au).map_err(e)?;
 
             let color = lua.create_table().map_err(e)?;
             color.set("hsv", lua.create_function(|_, (h, s, v): (f64, Option<f64>, Option<f64>)| {
@@ -128,17 +159,37 @@ impl Script {
         }
         lua.load(&src).set_name(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).exec().map_err(e)?;
         let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        Ok(Script { lua, io, name, path: path.to_path_buf(), mtime: std::fs::metadata(path).and_then(|m| m.modified()).ok(), deadline })
+        Ok(Script { lua, io, name, path: path.to_path_buf(), mtime: std::fs::metadata(path).and_then(|m| m.modified()).ok(), deadline,
+            audio: RefCell::new(None), audio_failed: Cell::new(false), last_audio: Cell::new(Instant::now()) })
     }
 
     /// Ruft eine globale Lua-Funktion auf (fehlt sie, passiert nichts). Fehler = Skript wird vom Aufrufer gestoppt.
     pub fn call<A: mlua::IntoLuaMulti>(&self, name: &str, args: A) -> Result<(), String> {
+        if name == "on_tick" { self.update_audio(); }
         let f: Option<Function> = self.lua.globals().get(name).ok();
         if let Some(f) = f {
             self.deadline.set(Instant::now() + CALLBACK_LIMIT);
             f.call::<()>(args).map_err(|e| format!("{name}: {e}"))?;
         }
         Ok(())
+    }
+
+    fn update_audio(&self) {
+        if !self.io.borrow().want_audio { return; }
+        let mut a = self.audio.borrow_mut();
+        if a.is_none() && !self.audio_failed.get() {
+            match crate::audio::Audio::start() {
+                Ok(x) => *a = Some(x),
+                Err(e) => { self.audio_failed.set(true); let mut io = self.io.borrow_mut(); io.log.push(format!("Audio nicht verfügbar: {e}")); }
+            }
+        }
+        let dt = self.last_audio.get().elapsed().as_secs_f32().min(0.2);
+        self.last_audio.set(Instant::now());
+        if let Some(x) = a.as_mut() {
+            let (lvl, bands) = x.analyze(dt);
+            let mut io = self.io.borrow_mut();
+            io.audio_ok = true; io.audio_level = lvl; io.audio_bands = bands.to_vec();
+        }
     }
 
     pub fn changed(&self) -> bool {
@@ -172,20 +223,56 @@ mod tests {
         }
     }
 
+    const CHROMA: [(&str, &str); 9] = [("clix", include_str!("../scripts/06_clix_mini.lua")), ("aurora", include_str!("../scripts/07_aurora_borealis.lua")),
+        ("ambient", include_str!("../scripts/08_ambient_dream.lua")), ("butterfly", include_str!("../scripts/09_butterfly_nebula.lua")),
+        ("heart", include_str!("../scripts/10_heart_on_press.lua")), ("electricity", include_str!("../scripts/11_electricity.lua")),
+        ("diamond", include_str!("../scripts/12_diamond_thing.lua")), ("cherry", include_str!("../scripts/13_cherry_blossom.lua")),
+        ("batman", include_str!("../scripts/14_batman.lua"))];
+
+    fn layout_keys(p: crate::kb::Proto) -> (Vec<(String, f32, f32)>, (f32, f32)) {
+        let l = crate::layout::build_with(p, crate::layout::Kind::IsoDe);
+        (l.keys.iter().filter(|k| !k.label.is_empty()).map(|k| (k.id.to_string(), k.x + k.w / 2.0, k.y + k.h / 2.0)).collect(), (l.w, l.h))
+    }
+
     #[test]
-    fn chroma_effekte_auf_echtem_layout() {
-        let l = crate::layout::build(crate::kb::Proto::Razer);
-        let ks: Vec<(String, f32, f32)> = l.keys.iter().map(|k| (k.id.to_string(), k.x + k.w / 2.0, k.y + k.h / 2.0)).collect();
-        for (i, src) in [include_str!("../scripts/06_clix_mini.lua"), include_str!("../scripts/07_aurora_borealis.lua"),
-                         include_str!("../scripts/08_ambient_dream.lua"), include_str!("../scripts/09_butterfly_nebula.lua")].iter().enumerate() {
-            let p = std::env::temp_dir().join(format!("rgbstudio_chroma_{i}.lua"));
-            std::fs::write(&p, src).unwrap();
-            let s = Script::load(&p, &ks, (l.w, l.h), HashMap::new()).unwrap();
-            s.call("on_key_down", "g").unwrap();
-            for _ in 0..90 { s.call("on_tick", 0.03).unwrap_or_else(|e| panic!("{i}: {e}")); }
-            let lit = s.io.borrow().frame.values().filter(|c| c.iter().any(|&v| v > 8)).count();
-            assert!(lit > 5, "Effekt {i}: nur {lit} Tasten leuchten");
+    fn chroma_effekte_auf_razer_und_isy() {
+        for proto in [crate::kb::Proto::Razer, crate::kb::Proto::Sino] {
+            let (ks, size) = layout_keys(proto);
+            for (n, src) in CHROMA {
+                let p = std::env::temp_dir().join(format!("rgbstudio_chroma_{n}_{proto:?}.lua"));
+                std::fs::write(&p, src).unwrap();
+                let s = Script::load(&p, &ks, size, HashMap::new()).unwrap();
+                s.call("on_key_down", "g").unwrap();
+                let t0 = Instant::now();
+                let mut lit = 0;
+                for i in 0..90 {
+                    if i % 30 == 0 { s.call("on_key_down", "g").unwrap(); s.call("on_key_up", "g").unwrap(); }
+                    s.call("on_tick", 0.03).unwrap_or_else(|e| panic!("{n}: {e}"));
+                    lit = lit.max(s.io.borrow().frame.values().filter(|c| c.iter().any(|&v| v > 8)).count());
+                }
+                let ms = t0.elapsed().as_millis();
+                assert!(lit > 5, "{n} ({proto:?}): nur {lit} Tasten leuchten");
+                println!("{n} ({proto:?}): {:.2} ms pro Tick", ms as f64 / 90.0);
+                assert!(ms < 2000, "{n} ({proto:?}): 90 Ticks brauchen {ms} ms");
+            }
         }
+    }
+
+    #[test]
+    fn herz_erscheint_nur_nach_tastendruck() {
+        let (ks, size) = layout_keys(crate::kb::Proto::Sino);
+        let p = std::env::temp_dir().join("rgbstudio_heart.lua");
+        std::fs::write(&p, CHROMA[4].1).unwrap();
+        let s = Script::load(&p, &ks, size, HashMap::new()).unwrap();
+        let red = |s: &Script| s.io.borrow().frame.values().filter(|c| c[0] > 150 && c[1] < 40 && c[2] < 40).count();
+        for _ in 0..20 { s.call("on_tick", 0.03).unwrap(); }
+        assert_eq!(red(&s), 0, "Herz schon ohne Tastendruck sichtbar");
+        s.call("on_key_down", "a").unwrap();
+        let mut seen = 0;
+        for _ in 0..30 { s.call("on_tick", 0.03).unwrap(); seen = seen.max(red(&s)); }
+        assert!(seen >= 3, "Herz erscheint nicht ({seen} rote Tasten)");
+        for _ in 0..200 { s.call("on_tick", 0.03).unwrap(); }
+        assert_eq!(red(&s), 0, "Herz verschwindet nicht wieder");
     }
 
     #[test]

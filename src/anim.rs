@@ -3,15 +3,18 @@ use mlua::{Lua, LuaOptions, StdLib, Table};
 
 const ENGINE: &str = include_str!("../scripts/engine.lua.txt");
 
-pub const EFFECTS: [(&str, &str); 8] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
-    ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne"), ("event", "Ereignis")];
+pub const EFFECTS: [(&str, &str); 10] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
+    ("colorwheel", "Farbrad"), ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne"), ("audiometer", "Audio-Pegel"), ("event", "Ereignis")];
+
+/// Effekte, die sofort laufen oder erst per Tastendruck starten koennen (und dann optional nur einmal ablaufen).
+pub fn gated_fx(fx: &str) -> bool { matches!(fx, "static" | "breathing" | "spectrum" | "wave" | "colorwheel" | "starlight" | "audiometer") }
 
 pub const TRIGGERS: [(&str, &str); 6] = [("keydown", "Taste gedrückt"), ("keyup", "Taste losgelassen"), ("hold", "Taste gehalten"),
     ("toggle", "Taste schaltet an/aus"), ("interval", "Alle paar Sekunden"), ("start", "Beim Start")];
 pub const TARGETS: [(&str, &str); 4] = [("self", "Diese Taste"), ("near", "Tasten in der Nähe"), ("row", "Ganze Reihe"), ("all", "Alle Tasten")];
 
 pub fn fx_label(fx: &str) -> &'static str {
-    EFFECTS.iter().find(|e| e.0 == fx).map(|e| e.1).unwrap_or(if fx == "audiometer" { "Audio (simuliert)" } else { "Unbekannt" })
+    EFFECTS.iter().find(|e| e.0 == fx).map(|e| e.1).unwrap_or("Unbekannt")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +36,10 @@ pub struct Layer {
     pub cols: Vec<[u8; 4]>, // r,g,b, Deckkraft 0..100 (0 = transparent)
     pub stops: Option<Vec<f64>>,
     pub keys: Option<Vec<String>>, // None = alle Tasten
+    pub once: bool,
+    pub pause: i32,        // Welle: Sekunden Pause nach jedem Durchlauf (0 = durchgehend)        // nach Tastendruck-Start nur einen Durchlauf zeigen
+    pub fit: bool,
+    pub center: Option<(f64, f64)>, // Farbrad: Drehpunkt (0..1 der Tastaturbreite/-hoehe), None = Mitte         // Tastenform stammt von der Razer-Volltastatur und wird auf andere Tastaturen uebertragen
     pub ci: usize,         // gewaehlte Farbe (nur UI)
 }
 
@@ -40,23 +47,27 @@ impl Layer {
     pub fn new(fx: &str) -> Layer {
         let cols: Vec<[u8; 4]> = match fx {
             "static" => vec![[255, 0, 80, 100]],
-            "spectrum" => vec![[255, 0, 0, 100], [255, 255, 0, 100], [0, 255, 0, 100], [0, 255, 255, 100], [0, 0, 255, 100], [255, 0, 255, 100], [255, 0, 0, 100]],
+            "spectrum" | "colorwheel" => vec![[255, 0, 0, 100], [255, 255, 0, 100], [0, 255, 0, 100], [0, 255, 255, 100], [0, 0, 255, 100], [255, 0, 255, 100], [255, 0, 0, 100]],
             "wave" => vec![[255, 0, 128, 100], [0, 128, 255, 100], [255, 0, 128, 100]],
             "reactive" => vec![[255, 255, 255, 100], [255, 64, 0, 0]],
             "ripple" => vec![[255, 255, 255, 100], [0, 128, 255, 0]],
+            "audiometer" => vec![[0, 40, 255, 100], [160, 0, 255, 100], [255, 255, 255, 100]],
             _ => vec![[255, 255, 255, 100]],
         };
         Layer { fx: fx.into(), alpha: 100, start: if fx == "ripple" || fx == "event" { "onkeypress" } else { "auto" }.into(), angle: 0,
             speed: if fx == "ripple" { 20 } else { 5 }, width: if fx == "ripple" { 300 } else { 100 }, split: false, dur: "medium".into(),
-            density: 10, boost: 1.0, cols, stops: None, keys: None, ci: 0,
+            density: 10, boost: 1.0, cols, stops: None, keys: None, ci: 0, once: false, pause: 0, fit: false, center: None,
             trigger: "keydown".into(), target: "self".into(), mode: "fade".into(), every: 3 }
     }
 
     pub fn uses(&self, what: &str) -> bool {
         match what {
-            "speed" => matches!(self.fx.as_str(), "spectrum" | "wave" | "ripple" | "breathing"),
+            "speed" => matches!(self.fx.as_str(), "spectrum" | "wave" | "ripple" | "breathing" | "colorwheel"),
+            "launch" => gated_fx(&self.fx),
+            "once" => gated_fx(&self.fx) && self.start != "auto",
             "width" => matches!(self.fx.as_str(), "wave" | "ripple"),
             "angle" | "split" => self.fx == "wave",
+            "pause" => self.fx == "wave" && self.start == "auto",
             "dur" => matches!(self.fx.as_str(), "reactive" | "starlight") || (self.fx == "event" && self.mode == "fade"),
             "density" => self.fx == "starlight",
             "start" => self.fx == "ripple" || (self.fx == "event" && matches!(self.trigger.as_str(), "keydown" | "keyup" | "hold" | "toggle")),
@@ -74,6 +85,10 @@ fn layer_lua(l: &Layer) -> String {
     let mut s = format!("{{fx={}, alpha={:.2}, start={}, angle={}, speed={}, width={}, split={}, dur={}, density={}, boost={:.2}, trigger={}, target={}, mode={}, every={}, cols={{{}}}",
         lua_str(&l.fx), l.alpha as f64 / 100.0, lua_str(&l.start), l.angle, l.speed, l.width, l.split, lua_str(&l.dur), l.density, l.boost,
         lua_str(&l.trigger), lua_str(&l.target), lua_str(&l.mode), l.every, cols.join(","));
+    if l.once { s += ", once=true"; }
+    if l.pause > 0 && l.fx == "wave" { s += &format!(", pause={}", l.pause); }
+    if let Some((x, y)) = l.center { s += &format!(", cx={x:.2}, cy={y:.2}"); }
+    if l.fit && l.keys.is_some() { s += ", fit=true"; }
     if let Some(st) = &l.stops { s += &format!(", stops={{{}}}", st.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>().join(",")); }
     match &l.keys {
         Some(k) => s += &format!(", keys={{{}}}", k.iter().map(|k| lua_str(k)).collect::<Vec<_>>().join(",")),
@@ -158,6 +173,10 @@ pub fn parse(src: &str) -> Result<Vec<Layer>, String> {
         if let Some(s) = v.get::<Option<String>>("target").ok().flatten() { l.target = s; }
         if let Some(s) = v.get::<Option<String>>("mode").ok().flatten() { l.mode = s; }
         l.every = num("every", 3.0) as i32;
+        l.once = v.get::<Option<bool>>("once").ok().flatten().unwrap_or(false);
+        l.pause = num("pause", 0.0) as i32;
+        l.fit = v.get::<Option<bool>>("fit").ok().flatten().unwrap_or(false);
+        if let (Some(x), Some(y)) = (v.get::<Option<f64>>("cx").ok().flatten(), v.get::<Option<f64>>("cy").ok().flatten()) { l.center = Some((x, y)); }
         if let Some(cs) = v.get::<Option<Table>>("cols").ok().flatten() {
             l.cols = cs.sequence_values::<Table>().filter_map(|c| c.ok()).map(|c| {
                 let g = |i: i64, d: f64| c.get::<Option<f64>>(i).ok().flatten().unwrap_or(d).clamp(0., 255.) as u8;
@@ -181,12 +200,17 @@ mod tests {
     #[test]
     fn rundreise_und_beispiele() {
         for src in [include_str!("../scripts/06_clix_mini.lua"), include_str!("../scripts/07_aurora_borealis.lua"),
-                    include_str!("../scripts/08_ambient_dream.lua"), include_str!("../scripts/09_butterfly_nebula.lua")] {
+                    include_str!("../scripts/08_ambient_dream.lua"), include_str!("../scripts/09_butterfly_nebula.lua"),
+                    include_str!("../scripts/10_heart_on_press.lua"), include_str!("../scripts/11_electricity.lua"),
+                    include_str!("../scripts/12_diamond_thing.lua"), include_str!("../scripts/13_cherry_blossom.lua"),
+                    include_str!("../scripts/14_batman.lua")] {
             let a = parse(src).unwrap();
             let b = parse(&generate(&a)).unwrap();
             assert_eq!(a.len(), b.len());
             for (x, y) in a.iter().zip(&b) {
                 assert_eq!((&x.fx, x.alpha, &x.cols, &x.keys, x.speed, x.width), (&y.fx, y.alpha, &y.cols, &y.keys, y.speed, y.width));
+                assert_eq!(x.pause, y.pause);
+                assert_eq!((x.once, x.fit, x.center, &x.start, &x.trigger, x.angle, x.split), (y.once, y.fit, y.center, &y.start, &y.trigger, y.angle, y.split));
             }
         }
         assert!(parse("print('x')").is_err());

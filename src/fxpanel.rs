@@ -52,7 +52,7 @@ impl Studio {
         for (i, (k, name)) in KINDS.iter().enumerate() {
             let k: &'static str = k;
             kinds = kinds.child(self.btn(("fk", i), name, e.kind == k).on_click(cx.listener(move |t, _, _, cx| {
-                if k == "custom" { t.set_anim_sub(2); } else { t.eff.kind = k; t.eff_apply(); }
+                if k == "custom" { t.set_anim_sub(3); } else { t.eff.kind = k; t.eff_apply(); }
                 cx.notify(); })));
         }
         let live = self.kb.is_some() || self.mouse.is_some();

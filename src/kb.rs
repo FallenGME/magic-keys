@@ -21,7 +21,7 @@ const LOGI_KB: &[(u16, &str)] = &[(0xC330, "Logitech G410"), (0xC342, "Logitech 
     (0xC338, "Logitech G610"), (0xC331, "Logitech G810"), (0xC337, "Logitech G810"), (0xC339, "Logitech G PRO")];
 const ROCCAT: u16 = 0x1E7D; // Kone Pro Air: Direktmodus, 2 LEDs (Protokoll wie in OpenRGB beschrieben)
 /// Bekannte Razer-Chroma-Tastaturen: (PID, Name, Zeilen, Spalten). Weitere Razer-Tastaturen werden automatisch erkannt (6x22 angenommen).
-/// Nur die Ornata V2 wurde auf echter Hardware geprueft; alle anderen gelten als "Noch nicht getestet".
+/// Ornata V2 und ISY IGK-6500 wurden auf echter Hardware geprueft; alle anderen gelten als "Noch nicht getestet".
 const RAZER_KB: &[(u16, &str, u8, u8)] = &[
     (0x0203, "Razer BlackWidow Chroma", 6, 22), (0x0214, "Razer BlackWidow Ultimate 2016", 6, 22), (0x0221, "Razer BlackWidow Chroma V2", 6, 22),
     (0x0228, "Razer BlackWidow Elite", 6, 22), (0x0241, "Razer BlackWidow 2019", 6, 22), (0x024E, "Razer BlackWidow V3", 6, 22),
@@ -51,8 +51,14 @@ impl Proto {
             Proto::Mouse => vec![("Farben", tested, "2 Zonen: Mausrad und Logo")],
             _ => vec![("Farben pro Taste", tested, "direkte LED-Steuerung per USB")],
         };
-        v.push(("Hardware-Helligkeit", "Nicht unterstützt", "Software-Helligkeit statt Geräte-Einstellung"));
-        v.push(("Hardware-Effekte", "Nicht unterstützt", "Effekte laufen als Software-Effekt in Magic Keys"));
+        if self == Proto::Sino && tested == "Unterstützt" {
+            // auf der ISY getestet: Farben pro Taste, Effekte und Helligkeit funktionieren (beides per Software, s. Hinweis)
+            v.push(("Helligkeit", "Unterstützt", "auf der ISY getestet – Magic Keys rechnet sie in die Farben ein (keine Geräte-Einstellung)"));
+            v.push(("Effekte", "Unterstützt", "auf der ISY getestet – laufen als Software-Effekt, solange Magic Keys läuft"));
+        } else {
+            v.push(("Hardware-Helligkeit", "Nicht unterstützt", "Software-Helligkeit statt Geräte-Einstellung"));
+            v.push(("Hardware-Effekte", "Nicht unterstützt", "Effekte laufen als Software-Effekt in Magic Keys"));
+        }
         if self != Proto::Mouse { v.push(("Umbelegung & Makros", "Unterstützt", "per Windows-Eingabe, solange Magic Keys läuft")); }
         v
     }
@@ -181,7 +187,7 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
             Err(e) => writeln!(rep, "    -> {name}: keine Antwort ({e})"),
         };
         let (m, st) = model.map_or((None, false), |(m, st, _)| (Some(m), st));
-        let status = match (vid, pid) { (RAZER, 0x025D) => "Unterstützt", (ROCCAT, _) => "Teilweise getestet", _ => "Noch nicht getestet" };
+        let status = match (vid, pid) { (RAZER, 0x025D) | (0x258A, 0x017E) => "Unterstützt", (ROCCAT, _) => "Teilweise getestet", _ => "Noch nicht getestet" };
         let (rows, cols) = rz.map_or((6, 22), |k| (k.2, k.3));
         cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: known.is_some() || rz.is_some(), key: (vid, pid), status, tid, rows, cols, path2: None });
     }

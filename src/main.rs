@@ -1,6 +1,7 @@
 //! RGB Studio - Per-Key-RGB fuer ISY IGK-6500, Razer Ornata V2 und ROCCAT Kone Pro Air (GPUI).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod anim;
+mod audio;
 mod editor;
 mod appwatch;
 mod input;
@@ -52,7 +53,7 @@ fn data_path(name: &str) -> String {
     dir.join(name).to_string_lossy().into_owned()
 }
 
-const EXAMPLES: [(&str, &str); 9] = [
+const EXAMPLES: [(&str, &str); 14] = [
     ("01_klick_welle.lua", include_str!("../scripts/01_klick_welle.lua")),
     ("02_reaktiv.lua", include_str!("../scripts/02_reaktiv.lua")),
     ("03_regenbogen_welle.lua", include_str!("../scripts/03_regenbogen_welle.lua")),
@@ -62,12 +63,28 @@ const EXAMPLES: [(&str, &str); 9] = [
     ("07_aurora_borealis.lua", include_str!("../scripts/07_aurora_borealis.lua")),
     ("08_ambient_dream.lua", include_str!("../scripts/08_ambient_dream.lua")),
     ("09_butterfly_nebula.lua", include_str!("../scripts/09_butterfly_nebula.lua")),
+    ("10_heart_on_press.lua", include_str!("../scripts/10_heart_on_press.lua")),
+    ("11_electricity.lua", include_str!("../scripts/11_electricity.lua")),
+    ("12_diamond_thing.lua", include_str!("../scripts/12_diamond_thing.lua")),
+    ("13_cherry_blossom.lua", include_str!("../scripts/13_cherry_blossom.lua")),
+    ("14_batman.lua", include_str!("../scripts/14_batman.lua")),
 ];
 
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
 
 /// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
-const LEGACY: [(&str, &str); 7] = [
+const LEGACY: [(&str, &str); 16] = [
+    // v0.3.4: Engine ohne echtes Audio, Farbrad, Formanpassung, Einmal-Ablauf
+    ("01_klick_welle.lua", "ef859aab8828aa988b4f64fc4c5b6cf32ca795d6e87dfb1b0830aa7ec2f18a5a"),
+    ("02_reaktiv.lua", "a2216d99d76dc5027224badae313b8f273a42a7bb880b33366a6b757cc33a400"),
+    ("03_regenbogen_welle.lua", "ed30d4eaa6374c74ea754fc2715426be888ca7e3a71f1f536ab88d5777713dcd"),
+    ("04_atmen.lua", "bbb6056831933192831894646ef3e762df06ac9f1b990d0d9e0ecfee987485d3"),
+    ("05_deutschland.lua", "adc36071b94d8d1a40f652a41841994598572a34eaddc5ad68e79918f7378ba8"),
+    // Chroma-Effekte bis v0.3.4: Zellen dreier Razer-Tastaturen vermischt (verzerrte Formen), Audio simuliert
+    ("06_clix_mini.lua", "ac64781ca1d2b2f14edc9e2a374d0d169d168abc7d38d2caf88166aac10b3fe8"),
+    ("07_aurora_borealis.lua", "6255cdd9f099192eb54ae72966ac8e3c54be1692703647e30c77deca544d6da9"),
+    ("08_ambient_dream.lua", "893c280aaf6f84bcde2687a7b3a6b6de045a2d62ced5371dbf2947dc424da70d"),
+    ("09_butterfly_nebula.lua", "e8d46bd2fb7117e622b8970eddeb982b6677825b5e0b510e7b64d70192424c10"),
     // Code-Fassungen vor den Animation-Presets (jetzt Ebenen, im Editor visuell bearbeitbar)
     ("01_klick_welle.lua", "2596f5638573bc5b7ae81c9e092fa64e32c1dfb0f3698395d7224c3a469a26eb"),
     ("02_reaktiv.lua", "d91ff9819fa187a8cec4f278cfb475d846a8c9169294f54cf94665003a11b1f4"),
@@ -137,6 +154,9 @@ struct Studio {
     script: Option<script::Script>,
     poller: Option<keys::Poller>,
     smodal: bool,
+    amine: bool,                 // Animation-Tab: "Meine Animationen" statt Library
+    rname: Option<PathBuf>,      // eigene Animation wird gerade umbenannt
+    sdel: Option<PathBuf>,       // Loeschen bestaetigen
     smsg: (String, bool), // Text, ist Fehler
     amodal: bool,
     alayers: Vec<anim::Layer>,
@@ -184,7 +204,7 @@ impl Studio {
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
-            scripts: vec![], script: None, poller: None, smodal: false, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now(),
+            scripts: vec![], script: None, poller: None, smodal: false, amine: false, rname: None, sdel: None, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now(),
             set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], only_free: true, last_key: (String::new(), true), macros: vec![], fid: None, ftext: String::new(),
             cmodal: false, hsv: (0., 1., 1.), pmodal: false, pname: String::new(), aexe: String::new(), apps: vec![], fg_exe: String::new(),
             kmodal: false, ksel: None, kmode: keyedit::KMode::None, kpend: vec![], msel: None, mdelay: 100, paused: false,
@@ -202,10 +222,8 @@ impl Studio {
         updater::cleanup();
         ensure_examples();
         s.refresh_scripts();
-        s.smodal = std::env::args().any(|a| a == "scripts"); // Debug: Dialog direkt oeffnen
-        if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("run=").map(String::from)) { // Debug/Autostart: run=<Skriptname>
-            if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.start_script(&p); }
-        }
+        s.smodal = std::env::args().any(|a| a == "scripts" || a == "mine"); // Debug: Dialog direkt oeffnen
+        s.amine = std::env::args().any(|a| a == "mine");
         if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("anim=").map(String::from)) { // Debug: Editor mit Skript oeffnen
             if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.editor_open(); s.editor_load_pub(&p); }
         }
@@ -218,6 +236,9 @@ impl Studio {
             let ks: Vec<_> = s.layout.keys.iter().filter_map(|k| s.map.get(k.id).map(|&sl| (sl, k.x))).collect();
             for (sl, x) in ks { if x < 9. { s.colors[sl] = hsv(x / 9.); } }
             if std::env::args().any(|a| a == "led") { s.modal = true; s.sel = Some("<"); s.slot = s.free_slot(0, 0); }
+        }
+        if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("run=").map(String::from)) { // Debug/Autostart: run=<Skriptname>
+            if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.start_script(&p); }
         }
         if std::env::args().any(|a| a == "profiles") { s.pmodal = true; s.apps = appwatch::running(); }
         if std::env::args().any(|a| a == "keysedit") { s.kmodal = true; }
@@ -759,46 +780,115 @@ impl Studio {
             .child(body)
     }
 
-    /// Animation-Presets (Lua-Skripte im Preset-Ordner): abspielen, visuell bearbeiten oder als Code oeffnen.
-    fn scripts_panel(&self, cx: &mut Context<Self>) -> Div {
-        let mut list = div().grid().grid_cols(if self.scripts.len() > 4 { 2 } else { 1 }).gap_2();
-        for (i, p) in self.scripts.iter().enumerate() {
+    fn is_builtin(p: &Path) -> bool { p.file_name().is_some_and(|n| EXAMPLES.iter().any(|(e, _)| n.to_string_lossy() == *e)) }
+
+    /// Eigene Animation umbenennen (Enter im Namensfeld oder "Übernehmen").
+    pub(crate) fn rename_commit(&mut self) {
+        let Some(old) = self.rname.take() else { return };
+        let name: String = self.ftext.trim().chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect::<String>().replace(' ', "_");
+        if name.is_empty() { self.smsg = ("Name darf nicht leer sein".into(), true); return; }
+        let new = old.with_file_name(format!("{name}.lua"));
+        if new == old { return; }
+        if new.exists() || Self::is_builtin(&new) { self.smsg = (format!("„{}“ gibt es schon", name.replace('_', " ")), true); return; }
+        match std::fs::rename(&old, &new) {
+            Ok(_) => {
+                let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                if self.aname == stem(&old) { self.aname = stem(&new); }
+                if self.script.as_ref().is_some_and(|s| s.path == old) { self.start_script(&new); }
+                self.smsg = (format!("Umbenannt in „{}“", pages::preset_name(&new)), false);
+            }
+            Err(e) => self.smsg = (format!("Umbenennen fehlgeschlagen: {e}"), true),
+        }
+        self.refresh_scripts();
+    }
+
+    fn delete_anim(&mut self, p: &Path) {
+        if self.script.as_ref().is_some_and(|s| s.path == p) { self.stop_script(); }
+        match std::fs::remove_file(p) {
+            Ok(_) => {
+                if p.file_stem().is_some_and(|s| s.to_string_lossy() == self.aname) { self.aname.clear(); }
+                self.smsg = (format!("„{}“ gelöscht", pages::preset_name(p)), false);
+            }
+            Err(e) => self.smsg = (format!("Löschen fehlgeschlagen: {e}"), true),
+        }
+        self.sdel = None;
+        self.refresh_scripts();
+    }
+
+    /// Animation Library (mitgelieferte Animationen) bzw. "Meine Animationen" (eigene Dateien im Animations-Ordner).
+    fn scripts_panel(&self, cx: &mut Context<Self>, mine: bool) -> Div {
+        let items: Vec<&PathBuf> = self.scripts.iter().filter(|p| Self::is_builtin(p) != mine).collect();
+        let mut list = div().grid().grid_cols(if items.len() > 4 && !mine { 2 } else { 1 }).gap_2();
+        for (i, p) in items.iter().enumerate() {
+            let p: &PathBuf = p;
             let src = std::fs::read_to_string(p).unwrap_or_default();
             let visual = src.contains("local LAYERS");
             let desc = src.lines().next().and_then(|l| l.strip_prefix("--")).map(|l| l.trim().to_string()).unwrap_or_default();
             let desc = desc.split_once(": ").map_or(desc.clone(), |(_, d)| d.to_string());
+            let desc = if desc.starts_with("Mit dem Animations-Editor") { "Im Editor erstellt".to_string() } else { desc };
             let running = self.script.as_ref().is_some_and(|s| s.path == *p);
             let (p1, p2, p3) = (p.clone(), p.clone(), p.clone());
-            let mut btns = div().flex().gap_2().flex_none()
+            let mut btns = div().flex().flex_wrap().justify_end().gap_2()
                 .child(self.btn(("srun", i), if running { "Stopp" } else { "Abspielen" }, !running).on_click(cx.listener(move |t, _, _, cx| {
                     if running { t.stop_script(); } else { t.start_script(&p2); } cx.notify(); })));
-            btns = if visual {
-                btns.child(self.btn(("sedit", i), "Visuell bearbeiten", false).on_click(cx.listener(move |t, _, _, cx| {
-                    t.set_anim_sub(2); t.editor_load_pub(&p1); cx.notify(); })))
-            } else {
-                btns.child(self.btn(("scode", i), "Code öffnen", false).on_click(cx.listener(move |_, _, _, _| {
-                    spawn_hidden("cmd", &["/C", "start", "", &p3.to_string_lossy()]); })))
-            };
+            if visual {
+                btns = btns.child(self.btn(("sedit", i), if mine { "Bearbeiten" } else { "Als Kopie bearbeiten" }, false).on_click(cx.listener(move |t, _, _, cx| {
+                    t.set_anim_sub(3); t.editor_load_pub(&p1); cx.notify(); })));
+            }
+            if mine {
+                let (pr, pd, pdel) = (p.clone(), p.clone(), p.clone());
+                let renaming = self.rname.as_ref() == Some(p);
+                let confirm = self.sdel.as_ref() == Some(p);
+                btns = btns.child(self.btn(("scode", i), "Code öffnen", false).on_click(cx.listener(move |_, _, _, _| {
+                        spawn_hidden("notepad.exe", &[&p3.to_string_lossy()]); })))
+                    .child(self.btn(("sren", i), "Umbenennen", renaming).on_click(cx.listener(move |t, _, window, cx| {
+                        t.rname = Some(pr.clone()); t.sdel = None; t.fid = Some("rname"); t.ftext = pages::preset_name(&pr); window.focus(&t.focus, cx); cx.notify(); })))
+                    .child(if confirm {
+                        self.btn(("sdel", i), "Wirklich löschen?", false).bg(rgb(0x5a2620)).border_color(rgb(WARN))
+                            .on_click(cx.listener(move |t, _, _, cx| { t.delete_anim(&pdel); cx.notify(); }))
+                    } else {
+                        self.btn(("sdel", i), "Löschen", false).on_click(cx.listener(move |t, _, _, cx| { t.sdel = Some(pd.clone()); t.rname = None; cx.notify(); }))
+                    });
+            } else if !visual {
+                btns = btns.child(self.btn(("scode", i), "Code öffnen", false).on_click(cx.listener(move |_, _, _, _| {
+                    spawn_hidden("notepad.exe", &[&p3.to_string_lossy()]); })));
+            }
+            let name_el = if mine && self.rname.as_ref() == Some(p) {
+                div().flex().items_center().gap_2().child(self.field(cx, "rname", &pages::preset_name(p), "Neuer Name", 220.))
+                    .child(self.btn(("sok", i), "Übernehmen", true).on_click(cx.listener(|t, _, _, cx| { t.fid = None; t.rename_commit(); cx.notify(); })))
+            } else { div().text_size(sp(13.)).child(pages::preset_name(p)) };
             list = list.child(div().flex().items_center().justify_between().gap_3().px_3().py_2().rounded_md().bg(rgb(PANEL2)).border_1()
                 .border_color(rgb(if running { OK } else { LINE }))
-                .child(div().flex().items_center().gap_3().min_w_0()
+                .child(div().flex().items_center().gap_3().min_w_0().flex_1()
                     .child(div().size(sp(8.)).flex_none().rounded_full().bg(rgb(if running { OK } else { LINE })))
                     .child(div().flex().flex_col().min_w_0()
-                        .child(div().text_size(sp(13.)).child(pages::preset_name(p)))
+                        .child(name_el)
                         .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(if visual { desc } else { format!("{desc} · nur als Code bearbeitbar") }))))
                 .child(btns));
         }
-        if self.scripts.is_empty() { list = list.child(div().text_size(sp(13.)).text_color(rgb(MUTED)).child("Noch keine Presets. „Beispiele wiederherstellen“ legt die mitgelieferten an.")); }
+        if items.is_empty() {
+            list = list.child(div().text_size(sp(13.)).text_color(rgb(MUTED)).child(if mine {
+                "Noch keine eigenen Animationen. Im Editor bauen oder eine Library-Animation „Als Kopie bearbeiten“ – gespeichert landet sie hier."
+            } else { "Die Library ist leer. „Library wiederherstellen“ legt die mitgelieferten Animationen wieder an." }));
+        }
+        let mut head = div().flex().flex_wrap().gap_2()
+            .child(self.btn("sstop", "Animation stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); cx.notify(); })));
+        head = if mine {
+            head.child(self.btn("sfolder", "Ordner öffnen", false).on_click(cx.listener(|_, _, _, _| { spawn_hidden("explorer.exe", &[&scripts_dir().to_string_lossy()]); })))
+                .child(self.btn("snew", "+ Neue Animation", true).on_click(cx.listener(|t, _, _, cx| {
+                    t.alayers = vec![anim::Layer::new("wave")]; t.asel = 0; t.aname.clear(); t.set_anim_sub(3); cx.notify(); })))
+        } else {
+            head.child(self.btn("sreload", "Library wiederherstellen", false).on_click(cx.listener(|t, _, _, cx| { ensure_examples(); t.refresh_scripts(); cx.notify(); })))
+        };
         let panel = div().p_4().bg(rgb(PANEL)).flex().flex_col().gap_3()
             .child(div().flex().flex_wrap().items_center().justify_between().gap_2()
-                .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child("Animation-Presets"))
-                .child(div().flex().flex_wrap().gap_2()
-                    .child(self.btn("sstop", "Animation stoppen", false).on_click(cx.listener(|t, _, _, cx| { t.stop_script(); cx.notify(); })))
-                    .child(self.btn("sfolder", "Preset-Ordner öffnen", false).on_click(cx.listener(|_, _, _, _| { spawn_hidden("explorer.exe", &[&scripts_dir().to_string_lossy()]); })))
-                    .child(self.btn("sreload", "Beispiele wiederherstellen", false).on_click(cx.listener(|t, _, _, cx| { ensure_examples(); t.refresh_scripts(); cx.notify(); })))
-                    .child(self.btn("snew", "+ Neues Preset", true).on_click(cx.listener(|t, _, _, cx| {
-                        t.alayers = vec![anim::Layer::new("wave")]; t.asel = 0; t.aname.clear(); t.set_anim_sub(2); cx.notify(); })))))
-            .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Abspielen startet ein Preset auf der Tastatur. „Visuell bearbeiten“ öffnet es im Editor – ohne Code. Presets reagieren auch auf Tastendrücke in anderen Fenstern, solange Magic Keys läuft."))
+                .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(if mine { "Meine Animationen" } else { "Animation Library" }))
+                .child(head))
+            .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(if mine {
+                "Deine gespeicherten Animationen. „Code öffnen“ zeigt das Lua-Skript im Editor von Windows – Änderungen dort gelten beim nächsten Abspielen."
+            } else {
+                "Mitgelieferte Animationen. „Als Kopie bearbeiten“ öffnet sie im Editor – ohne Code; gespeichert wird die Kopie unter „Meine Animationen“. Animationen reagieren auch auf Tastendrücke in anderen Fenstern, solange Magic Keys läuft."
+            }))
             .when(!self.smsg.0.is_empty(), |d| d.child(div().text_size(sp(12.)).text_color(rgb(if self.smsg.1 { WARN } else { OK })).child(self.smsg.0.clone())))
             .child(list);
         self.host(panel)

@@ -68,8 +68,16 @@ lctrl=5,1 lwin=5,2 lalt=5,3 space=5,7 ralt=5,11 fn=5,12 menu=5,13 rctrl=5,14 lef
 
 pub struct Layout { pub keys: Vec<Key>, pub w: f32, pub h: f32 }
 
-pub fn build(proto: Proto) -> Layout {
-    let src = if !proto.full_layout() { ISY } else { match kind() { Kind::IsoDe => RAZER, Kind::IsoUk => RAZER_UK, Kind::AnsiUs => RAZER_US } };
+pub fn build(proto: Proto) -> Layout { build_with(proto, kind()) }
+
+/// Tastenmitten der Razer-Volltastatur (ISO-DE) - Vorlage, auf der die Chroma-Effekte entworfen wurden.
+pub fn reference() -> (Vec<(&'static str, f32, f32)>, f32, f32) {
+    let l = build_with(Proto::Razer, Kind::IsoDe);
+    (l.keys.iter().filter(|k| !k.label.is_empty()).map(|k| (k.id, k.x + k.w / 2.0, k.y + k.h / 2.0)).collect(), l.w, l.h)
+}
+
+pub fn build_with(proto: Proto, kind: Kind) -> Layout {
+    let src = if !proto.full_layout() { ISY } else { match kind { Kind::IsoDe => RAZER, Kind::IsoUk => RAZER_UK, Kind::AnsiUs => RAZER_US } };
     let (mut keys, mut maxw) = (vec![], 0f32);
     let mut y = 0f32;
     for (ri, row) in src.lines().enumerate() {

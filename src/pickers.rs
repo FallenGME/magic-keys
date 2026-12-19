@@ -50,9 +50,10 @@ impl Studio {
         match id {
             "hex" => {
                 let h: String = self.ftext.trim_start_matches('#').to_string();
-                if h.len() == 6 { if let Ok(v) = u32::from_str_radix(&h, 16) { self.cur = hex(v); self.hsv = pickers::rgb_to_hsv(self.cur); } }
+                if h.len() == 6 { if let Ok(v) = u32::from_str_radix(&h, 16) { self.cur = hex(v); self.hsv = pickers::rgb_to_hsv(self.cur); self.pick_changed(); } }
             }
             "pname" => self.pname = self.ftext.clone(),
+            "aname" => { let t = self.ftext.clone(); self.set_aname(&t); }
             "aexe" => self.aexe = self.ftext.clone(),
             "mname" => { if let Some(i) = self.msel { self.rename_macro(i, &self.ftext.clone()); } }
             _ => {}
@@ -67,7 +68,7 @@ impl Studio {
             let hh = i as f32 / 48.;
             bar = bar.child(div().id(("hue", i)).w(sp(10.)).h(sp(22.)).bg(fill(pickers::hsv_to_rgb(hh, 1., 1.))).cursor_pointer()
                 .border_b_2().border_color(rgb(if (h * 48.) as usize == i { 0xffffff } else { PANEL }))
-                .on_click(cx.listener(move |t, _, _, cx| { t.hsv.0 = hh; t.cur = pickers::hsv_to_rgb(t.hsv.0, t.hsv.1, t.hsv.2); cx.notify(); })));
+                .on_click(cx.listener(move |t, _, _, cx| { t.hsv.0 = hh; t.cur = pickers::hsv_to_rgb(t.hsv.0, t.hsv.1, t.hsv.2); t.pick_changed(); cx.notify(); })));
         }
         let mut grid = div().flex().flex_col();
         for r in 0..12usize {
@@ -76,14 +77,14 @@ impl Studio {
             for c in 0..24usize {
                 let sat = c as f32 / 23.;
                 row = row.child(div().id(("sv", r * 24 + c)).size(sp(20.)).bg(fill(pickers::hsv_to_rgb(h, sat, v))).cursor_pointer()
-                    .on_click(cx.listener(move |t, _, _, cx| { t.hsv.1 = sat; t.hsv.2 = v; t.cur = pickers::hsv_to_rgb(t.hsv.0, sat, v); cx.notify(); })));
+                    .on_click(cx.listener(move |t, _, _, cx| { t.hsv.1 = sat; t.hsv.2 = v; t.cur = pickers::hsv_to_rgb(t.hsv.0, sat, v); t.pick_changed(); cx.notify(); })));
             }
             grid = grid.child(row);
         }
         let panel = div().p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
             .child(div().flex().justify_between().items_center()
                 .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Farbwähler"))
-                .child(self.btn("pcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.fid = None; cx.notify(); }))))
+                .child(self.btn("pcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.acol = false; t.fid = None; cx.notify(); }))))
             .child(bar).child(grid)
             .child(div().flex().items_center().gap_3()
                 .child(div().size(sp(40.)).rounded_md().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
@@ -91,7 +92,7 @@ impl Studio {
                 .child(self.field(cx, "hex", &format!("#{}", pickers::hex_str(self.cur)), "#RRGGBB", 110.))
                 .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(format!("R {}  G {}  B {}", self.cur[0], self.cur[1], self.cur[2])))
                 .child(div().flex_1())
-                .child(self.btn("pok", "Fertig", true).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.fid = None; cx.notify(); }))));
+                .child(self.btn("pok", "Fertig", true).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.acol = false; t.fid = None; cx.notify(); }))));
         div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)
     }
 }

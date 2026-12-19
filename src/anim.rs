@@ -17,6 +17,63 @@ pub fn fx_label(fx: &str) -> &'static str {
     EFFECTS.iter().find(|e| e.0 == fx).map(|e| e.1).unwrap_or("Unbekannt")
 }
 
+/// Ein Satz pro Effekt fuer die Effekt-Auswahl im Editor.
+pub fn fx_desc(fx: &str) -> &'static str {
+    match fx {
+        "static" => "Eine feste Farbe, keine Bewegung.",
+        "breathing" => "Die Farbe wird langsam heller und dunkler.",
+        "spectrum" => "Alle Tasten wechseln gemeinsam durch die Farben.",
+        "wave" => "Ein Farbverlauf zieht über die Tastatur.",
+        "colorwheel" => "Die Farben drehen sich um die Mitte.",
+        "reactive" => "Gedrückte Tasten leuchten auf und klingen aus.",
+        "ripple" => "Von der gedrückten Taste läuft ein Ring nach außen.",
+        "starlight" => "Zufällige Tasten funkeln kurz auf.",
+        "audiometer" => "Zeigt die Lautstärke des PC-Tons als Balken.",
+        "event" => "Eigene Regel: Wenn etwas passiert, leuchten bestimmte Tasten.",
+        _ => "",
+    }
+}
+
+/// Was die Farben im jeweiligen Effekt bedeuten.
+pub fn fx_color_hint(fx: &str) -> &'static str {
+    match fx {
+        "static" | "breathing" => "Dieser Effekt nutzt eine Farbe.",
+        "spectrum" => "Alle Tasten wechseln der Reihe nach durch diese Farben.",
+        "wave" => "Die Welle zeigt diese Farben als Verlauf.",
+        "colorwheel" => "Diese Farben drehen sich um die Mitte.",
+        "reactive" | "ripple" | "event" => "Erste Farbe beim Drücken, letzte beim Ausklingen. „Durchsichtig“ blendet aus.",
+        "starlight" => "Jeder Stern bekommt eine Mischung dieser Farben.",
+        "audiometer" => "Von unten (leise) nach oben (laut).",
+        _ => "",
+    }
+}
+
+/// Einzeilige Zusammenfassung einer Ebene fuer die Ebenenliste.
+pub fn summary(l: &Layer) -> String {
+    let keys = match &l.keys { None => "alle Tasten".to_string(), Some(v) if v.is_empty() => "keine Tasten".into(), Some(v) if v.len() == 1 => "1 Taste".into(), Some(v) => format!("{} Tasten", v.len()) };
+    let name = |list: &[(&str, &'static str)], v: &str| list.iter().find(|x| x.0 == v).map_or("", |x| x.1);
+    let when = match l.fx.as_str() {
+        "event" => format!("{} → {}", name(&TRIGGERS, &l.trigger), name(&TARGETS, &l.target)),
+        "reactive" | "ripple" => "bei Tastendruck".into(),
+        _ if gated_fx(&l.fx) && l.start != "auto" => "startet bei Tastendruck".into(),
+        _ => String::new(),
+    };
+    if when.is_empty() { keys } else { format!("{keys} · {when}") }
+}
+
+/// Farbe des Verlaufs an Stelle u (0..1) wie in der Engine: RGB und Deckkraft 0..1.
+pub fn sample(l: &Layer, u: f64) -> ([u8; 3], f64) {
+    let n = l.cols.len();
+    let col = |c: &[u8; 4]| ([c[0], c[1], c[2]], c[3] as f64 / 100.);
+    match n { 0 => return ([0; 3], 0.), 1 => return col(&l.cols[0]), _ => {} }
+    let pos: Vec<f64> = l.stops.clone().filter(|s| s.len() == n).unwrap_or_else(|| (0..n).map(|i| i as f64 / (n - 1) as f64).collect());
+    let j = (0..n - 1).find(|&j| u <= pos[j + 1]).unwrap_or(n - 2);
+    let t = if pos[j + 1] > pos[j] { ((u - pos[j]) / (pos[j + 1] - pos[j])).clamp(0., 1.) } else { 0. };
+    let (a, b) = (l.cols[j], l.cols[j + 1]);
+    let m = |x: u8, y: u8| (x as f64 + (y as f64 - x as f64) * t).round() as u8;
+    ([m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2])], (a[3] as f64 + (b[3] as f64 - a[3] as f64) * t) / 100.)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     pub fx: String,

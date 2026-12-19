@@ -196,6 +196,10 @@ struct Studio {
     asel: usize,
     aname: String,
     amsg: (String, bool),
+    apick: u8,          // Editor: 0 = Ebene bearbeiten, 1 = Effekt fuer neue Ebene waehlen, 2 = Effekt wechseln
+    acol: bool,         // Farbwaehler bearbeitet gerade eine Farbe der Ebene
+    aload: bool,        // Editor: Vorlagen-Liste offen
+    alib: Vec<PathBuf>, // im Editor ladbare Skripte (beim Oeffnen der Liste ermittelt)
     last_tick: Instant,
     last_check: Instant,
     // Profile / Themes / Programm-Regeln
@@ -237,7 +241,7 @@ impl Studio {
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
-            scripts: vec![], script: None, poller: None, smodal: false, amine: false, rname: None, sdel: None, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), last_tick: Instant::now(), last_check: Instant::now(),
+            scripts: vec![], script: None, poller: None, smodal: false, amine: false, rname: None, sdel: None, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), apick: 0, acol: false, aload: false, alib: vec![], last_tick: Instant::now(), last_check: Instant::now(),
             set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], only_free: true, last_key: (String::new(), true), macros: vec![], fid: None, ftext: String::new(),
             cmodal: false, hsv: (0., 1., 1.), pmodal: false, pname: String::new(), aexe: String::new(), apps: vec![], fg_exe: String::new(),
             kmodal: false, ksel: None, kmode: keyedit::KMode::None, kpend: vec![], msel: None, mdelay: 100, paused: false,
@@ -257,10 +261,10 @@ impl Studio {
         s.refresh_scripts();
         s.smodal = std::env::args().any(|a| a == "scripts" || a == "mine"); // Debug: Dialog direkt oeffnen
         s.amine = std::env::args().any(|a| a == "mine");
+        s.init_profiles();
         if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("anim=").map(String::from)) { // Debug: Editor mit Skript oeffnen
             if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.editor_open(); s.editor_load_pub(&p); }
         }
-        s.init_profiles();
         if std::env::args().any(|a| a == "page1") { s.page = 1; }
         if std::env::args().any(|a| a == "page2") { s.page = 2; }
         if std::env::args().any(|a| a == "page3") { s.page = 3; }
@@ -281,6 +285,7 @@ impl Studio {
         if std::env::args().any(|a| a == "profiles") { s.pmodal = true; s.apps = appwatch::running(); }
         if std::env::args().any(|a| a == "keysedit") { s.kmodal = true; }
         if std::env::args().any(|a| a == "effects") { s.emodal = true; }
+        if std::env::args().any(|a| a == "apick") { s.apick = 1; } // Debug: Effekt-Auswahl im Editor
         if std::env::args().any(|a| a == "picker") { s.cmodal = true; }
         if std::env::args().any(|a| a == "autoscan") { s.page = 1; s.modal = true; s.auto = Some((0, Instant::now() + Duration::from_secs(600))); }
         updater::start(&s.upd);

@@ -14,6 +14,7 @@ mod profiles;
 mod store;
 mod kb;
 mod g15;
+mod debug;
 mod keys;
 mod layout;
 mod script;
@@ -155,6 +156,7 @@ struct Studio {
     focus: FocusHandle,
     kb: Option<Kb>,
     mouse: Option<Kb>,
+    dbg: debug::Dbg, // Debug-Tab: Diagnose, Tests, Konsole
     g15: Option<g15::G15>, // Logitech G15/G11: kein RGB, nur Beleuchtungsstufen und M-LEDs
     cands: Vec<Candidate>,
     others: Vec<String>,
@@ -229,7 +231,7 @@ struct Studio {
 
 impl Studio {
     fn new(cx: &mut Context<Self>) -> Self {
-        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, cands: vec![], others: vec![], layout: layout::build(Proto::Sino),
+        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, dbg: Default::default(), cands: vec![], others: vec![], layout: layout::build(Proto::Sino),
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
@@ -261,6 +263,9 @@ impl Studio {
         if std::env::args().any(|a| a == "page2") { s.page = 2; }
         if std::env::args().any(|a| a == "page3") { s.page = 3; }
         if std::env::args().any(|a| a == "g15") && s.g15.is_none() { s.g15 = Some(g15::G15::demo()); } // Debug: G15-Ansicht ohne Geraet (sendet nichts)
+        if std::env::args().any(|a| a == "sect6") { s.open_sect(6); } // Debug-Tab direkt oeffnen
+        if std::env::args().any(|a| a == "dbgrun") { s.dbg_run(); }
+        if std::env::args().any(|a| a == "dbgkeys") { s.dbg_start_keys(false); }
         if std::env::args().any(|a| a == "sect1") { s.sect = 1; }
         if std::env::args().any(|a| a == "isy") { // Debug: ISY-Ansicht ohne angeschlossene ISY (sendet nichts), mit Regenbogen links
             s.kb = None; s.set_proto(Proto::Sino); s.page = 1; DEBUG_ISY.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -350,6 +355,9 @@ impl Studio {
             "name": k.name, "status": k.status, "leds": k.nled,
             "funktionen": k.proto.caps(k.status).iter().map(|c| serde_json::json!({ "name": c.0, "status": c.1, "hinweis": c.2 })).collect::<Vec<_>>() })).collect();
         let _ = std::fs::write(data_path("geraete.json"), serde_json::to_string_pretty(&caps).unwrap_or_default()); // Gerätefähigkeiten merken
+        for c in &cands { let l = format!("Schnittstelle erkannt: {} ({:04X}:{:04X}, {:?}){}", c.name, c.key.0, c.key.1, c.proto, if c.model.is_some() { "" } else { " – antwortet nicht" }); self.dlog(debug::Cat::Schnittstelle, l); }
+        for m in &msg { let m = m.clone(); self.dlog(debug::Cat::Geraet, m); }
+        self.dbg.info.clear();
         self.cands = cands;
         self.others = others;
         self.status = msg.join("  ·  ");
@@ -369,6 +377,7 @@ impl Studio {
     fn frame(&self) -> Vec<Rgb> {
         let mut f = vec![[0u8; 3]; NLED];
         if self.test { if self.slot < NLED { f[self.slot] = [255; 3]; } return f; }
+        if let Some(c) = self.dbg_color() { for k in &self.layout.keys { if let Some(&s) = self.map.get(k.id) { f[s] = c; } } return f; } // Debug: Testfarbe
         if let Some((s, _)) = self.auto { if s < NLED { f[s] = [255; 3]; } return f; }
         if let Some(sc) = &self.script { // Skript hat Vorrang vor gemalten Farben
             let io = sc.io.borrow();
@@ -385,10 +394,10 @@ impl Studio {
 
     fn push(&self) {
         // Test/Auto-Scan immer volle Helligkeit, damit die einzelne LED sichtbar bleibt
-        let b = if self.test || self.auto.is_some() { 100 } else { self.bright };
+        let b = if self.test || self.auto.is_some() { 100 } else { self.dbg_bright().unwrap_or(self.bright) };
         let dim = |c: Rgb| -> Rgb { [(c[0] as u32 * b / 100) as u8, (c[1] as u32 * b / 100) as u8, (c[2] as u32 * b / 100) as u8] };
         if let Some(k) = &self.kb { k.set(&self.frame().into_iter().map(dim).collect::<Vec<_>>()); }
-        if let Some(m) = &self.mouse { let mc = self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse); m.set(&[dim(mc[0]), dim(mc[1])]); }
+        if let Some(m) = &self.mouse { let mc = self.dbg_color().map(|c| [c, c]).unwrap_or_else(|| self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse)); m.set(&[dim(mc[0]), dim(mc[1])]); }
     }
 
     fn key_color(&self, id: &str) -> Rgb {
@@ -402,9 +411,11 @@ impl Studio {
         if let Some((s, t0)) = self.auto { if t0.elapsed() > Duration::from_millis(3000) { self.auto_next(s); dirty = true; } }
         if self.kb.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) {
             self.kb = None; self.status = "Tastatur-Verbindung verloren – oben neu suchen".into(); dirty = true;
+            self.dlog(debug::Cat::Geraet, "Verbindung getrennt: Tastatur");
         }
-        if self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) { self.mouse = None; dirty = true; }
-        if let Some(g) = self.g15.as_mut() { dirty |= g.poll(); if g.dead { self.g15 = None; } }
+        if self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) { self.mouse = None; dirty = true; self.dlog(debug::Cat::Geraet, "Verbindung getrennt: Maus"); }
+        if let Some(g) = self.g15.as_mut() { dirty |= g.poll(); if g.dead { self.g15 = None; self.dlog(debug::Cat::Geraet, "Verbindung getrennt: G15"); } }
+        dirty |= self.dbg_tick();
         for e in input::drain() {
             self.bright = if e == input::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10) };
             self.status = format!("Helligkeit {} %", self.bright);

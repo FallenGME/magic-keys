@@ -60,6 +60,7 @@ impl Studio {
             2 | 3 => self.set_anim_sub(0),
             4 => self.kmodal = true,
             5 => self.set_anim_sub(1),
+            6 => { self.sect = 6; self.dbg_open(); }
             _ => self.sect = n,
         }
     }
@@ -183,24 +184,28 @@ impl Studio {
                 .on_click(cx.listener(move |t, _, _, cx| { t.page = pg; t.sect = 0; cx.notify(); })));
         }
         let title = if g15 { self.g15.as_ref().map(|g| g.name.to_string()) } else if mouse { self.mouse.as_ref().map(|m| m.name.clone()) } else { self.kb.as_ref().map(|k| k.name.clone()) }.unwrap_or_default();
-        let cur = if g15 { 0 } else { self.active_sect() };
+        let cur = if g15 { if self.sect == 6 { 6 } else { 0 } } else { self.active_sect() };
         let mut menu = div().flex().flex_col().gap_1().w(sp(230.)).flex_none().pt_6().pl_5()
             .child(div().text_size(sp(24.)).mb_4().child(title))
             .child(self.sect_item("s_light", "Beleuchtung", cur == 0).on_click(cx.listener(|t, _, _, cx| { t.open_sect(0); cx.notify(); })));
+        let dbg_item = self.sect_item("s_dbg", "Debug", cur == 6).on_click(cx.listener(|t, _, _, cx| { t.open_sect(6); cx.notify(); }));
         if g15 {
+            let menu = menu.child(dbg_item);
+            let body = if cur == 6 { self.debug_page(cx) } else { self.g15_page(cx) };
             return div().flex_1().min_w_0().min_h_0().flex().flex_col().child(tabs)
-                .child(div().flex_1().min_w_0().min_h_0().flex().child(menu).child(div().id("pagebody").flex_1().min_w_0().min_h_0().p_5().overflow_y_scroll().child(self.g15_page(cx))));
+                .child(div().flex_1().min_w_0().min_h_0().flex().child(menu).child(div().id("pagebody").flex_1().min_w_0().min_h_0().p_5().overflow_y_scroll().child(body)));
         }
         if !mouse {
             menu = menu
                 .child(self.sect_item("s_anim", if self.script.is_some() { "● Animation" } else { "Animation" }, cur == 3).on_click(cx.listener(|t, _, _, cx| { t.open_sect(3); cx.notify(); })))
                 .child(self.sect_item("s_keys", "Tasten & Makros", cur == 4).on_click(cx.listener(|t, _, _, cx| { t.open_sect(4); cx.notify(); })));
         }
-        menu = menu.child(self.sect_item("s_set", "Geräteeinstellungen", cur == 1).on_click(cx.listener(|t, _, _, cx| { t.open_sect(1); cx.notify(); })));
+        menu = menu.child(self.sect_item("s_set", "Geräteeinstellungen", cur == 1).on_click(cx.listener(|t, _, _, cx| { t.open_sect(1); cx.notify(); })))
+            .child(dbg_item);
 
         let content = if !mouse && cur == 3 { self.anim_page(cx) }
             else if !mouse && cur == 4 { self.keys_panel(cx) }
-            else if cur == 1 { self.device_settings(cx, mouse) } else if mouse {
+            else if cur == 1 { self.device_settings(cx, mouse) } else if cur == 6 { self.debug_page(cx) } else if mouse {
             div().flex().flex_col().gap_4().child(div().flex().child(self.mouse_card(cx))).child(self.controls(cx, true))
         } else {
             let unmapped = self.layout.keys.iter().filter(|k| !k.label.is_empty() && !self.map.contains_key(k.id)).count();

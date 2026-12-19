@@ -26,6 +26,11 @@ Alternativ geht auch die portable `rgb-studio.exe`.
   (WASAPI-Loopback, startet nur, wenn eine Animation es nutzt; kein Mikrofon, nichts wird gespeichert).
 - **LED-Positionen prüfen**: Slot testen und Tasten zuweisen, oder **Auto-Scan** (die leuchtende Taste drücken).
   Die Zuordnung wird in `map_<gerät>.json` neben der Exe gespeichert.
+- **Debug** (pro Gerät): Geräteübersicht (VID/PID, Hersteller, USB-Version, HID-Schnittstellen), Firmware soweit das Gerät
+  sie meldet (Razer: Version und Seriennummer, Logitech HID++: Firmware-Einträge; sonst „Nicht verfügbar“), Funktionsanalyse,
+  **Run Full Diagnostic** (automatische Tests inkl. Antwortzeit), halbautomatische Tests (Tasten, Loslassen, Mehrtasten,
+  RGB-Farben, Helligkeit), Live-Konsole und Bericht als TXT + JSON (`%APPDATA%\RGB Studio\diagnose`). Es werden nur lesende,
+  dokumentierte Befehle gesendet, nie Firmware verändert; Tasten werden nur während eines gestarteten Tests erfasst.
 
 ## Lua-Skripte
 Unter **Skripte** (oder in `%APPDATA%\RGB Studio\scripts`) liegen Lua-Skripte, die Tasten programmatisch färben und auf Tastendrücke

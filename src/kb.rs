@@ -229,6 +229,75 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
     (cands, others, rep)
 }
 
+// ---------- Diagnose (Debug-Tab) ----------
+/// Ergebnis einer Diagnose-Abfrage. Es werden nur dokumentierte, lesende Befehle gesendet (keine Firmware-Aenderung).
+pub enum Comm { Ok(f32, String), Fail(String), WriteOnly }
+pub struct DiagOut { pub comm: Comm, pub fw: Vec<(String, String)>, pub log: Vec<String> }
+
+fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" ") }
+
+fn run_diag(dev: &HidDevice, proto: Proto, tid: u8, hidpp: Option<&Hidpp>) -> DiagOut {
+    let (mut fw, mut log) = (vec![], vec![]);
+    let t0 = std::time::Instant::now();
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f32() * 1000.;
+    let comm = match (proto, hidpp) {
+        (Proto::Razer, _) => { // OpenRazer: Firmware-Version (Klasse 0x00, Befehl 0x81) und Seriennummer (0x82) lesen
+            log.push(format!("Razer: Firmware-Abfrage gesendet (Klasse 0x00, Befehl 0x81, Transaction-ID 0x{tid:02X})"));
+            match razer_send(dev, &razer_report(tid, 0x00, 0x81, &[0, 0])) {
+                Ok(r) => {
+                    let t = ms(t0);
+                    log.push(format!("Razer: Antwort Status 0x{:02X}: {}", r[1], hex(&r[..12])));
+                    if r[1] == 0x02 && r[8] == 0x81 {
+                        fw.push(("Firmware-Version".into(), format!("{}.{}", r[9], r[10])));
+                        if let Ok(s) = razer_send(dev, &razer_report(tid, 0x00, 0x82, &[0; 22])) {
+                            let serial: String = s[9..31].iter().take_while(|&&c| c != 0).filter(|c| c.is_ascii_graphic()).map(|&c| c as char).collect();
+                            if s[1] == 0x02 && !serial.is_empty() { fw.push(("Seriennummer (Gerät)".into(), serial)); }
+                        }
+                        Comm::Ok(t, "Firmware-Abfrage beantwortet".into())
+                    } else { Comm::Fail(format!("Antwort mit Status 0x{:02X} statt 0x02 (Erfolg)", r[1])) }
+                }
+                Err(e) => Comm::Fail(e),
+            }
+        }
+        (Proto::Sino, _) => { // dieselbe harmlose Abfrage wie beim Scan (Report 6)
+            log.push("Sinowealth: Abfrage Report 6 gesendet".into());
+            let mut q = [0u8; SIZE];
+            q[..8].copy_from_slice(&QUERY);
+            match dev.send_feature_report(&q).and_then(|_| { let mut r = [0u8; SIZE]; r[0] = 0x06; dev.get_feature_report(&mut r).map(|n| (n, r)) }) {
+                Ok((n, r)) => {
+                    log.push(format!("Sinowealth: Antwort {n} Byte: {}", hex(&r[..n.min(16)])));
+                    if n >= 14 && r[..8] == QUERY { Comm::Ok(ms(t0), "Abfrage exakt wie erwartet beantwortet".into()) }
+                    else { Comm::Fail(format!("abweichende Antwort ({n} Byte)")) }
+                }
+                Err(e) => Comm::Fail(e.to_string()),
+            }
+        }
+        (Proto::LogiTkl, Some(h)) => { // HID++ 2.0: Root-Ping (Protokollversion), Firmware ueber Feature 0x0003
+            log.push(format!("HID++: Ping an Gerät 0x{:02X} gesendet", h.idx));
+            match hpp(dev, h.idx, 0, 1, &[0, 0, 0x5A], 300) {
+                Ok(r) => {
+                    let t = ms(t0);
+                    log.push(format!("HID++: Antwort {}", hex(&r[..8])));
+                    fw.push(("Protokoll".into(), format!("HID++ {}.{}", r[4], r[5])));
+                    if let Some(f) = hpp_feature(dev, h.idx, 0x0003, 200) {
+                        let n = hpp(dev, h.idx, f, 0, &[], 200).map_or(0, |r| r[4]);
+                        for e in 0..n.min(8) {
+                            let Ok(r) = hpp(dev, h.idx, f, 1, &[e], 200) else { continue };
+                            let kind = match r[4] & 0x0F { 0 => "Firmware", 1 => "Bootloader", 2 => "Hardware", _ => "Sonstiges" };
+                            let prefix: String = r[5..8].iter().filter(|c| c.is_ascii_graphic()).map(|&c| c as char).collect();
+                            fw.push((format!("{kind} ({})", e), format!("{prefix} {:02X}.{:02X} Build {:04X}", r[8], r[9], u16::from_be_bytes([r[10], r[11]]))));
+                        }
+                    } else { log.push("HID++: Feature 0x0003 (Firmware-Info) nicht vorhanden".into()); }
+                    Comm::Ok(t, format!("Ping beantwortet (Gerät 0x{:02X})", h.idx))
+                }
+                Err(e) => Comm::Fail(if e == 0 { "keine Antwort (Zeitüberschreitung) – Tastatur im Ruhezustand?".into() } else { format!("Fehlercode 0x{e:02X}") }),
+            }
+        }
+        _ => Comm::WriteOnly, // ROCCAT-Maus, Logitech G810-Protokoll: nur Schreiben, keine dokumentierte Abfrage
+    };
+    DiagOut { comm, fw, log }
+}
+
 // ---------- Geraet ----------
 struct Frame { colors: Vec<Rgb>, gen: u64 }
 
@@ -243,6 +312,9 @@ pub struct Kb {
     pub proto: Proto,
     pub nled: usize,
     pub status: &'static str,
+    pub key: (u16, u16),
+    pub wireless: bool, // HID++ ueber LIGHTSPEED-Empfaenger
+    diag: Arc<Mutex<Option<std::sync::mpsc::Sender<DiagOut>>>>,
 }
 
 fn sino_frame(colors: &[Rgb]) -> [u8; SIZE] {
@@ -428,13 +500,17 @@ impl Kb {
         let hidpp = match &c.hidpp { Some(h) => { h.claim(&dev)?; Some(*h) } None => None };
         let geo = (c.tid, c.rows, c.cols); // Razer: Transaction-ID und Matrixgroesse
         let frame = Arc::new(Mutex::new(Frame { colors: vec![[0; 3]; NLED], gen: 0 }));
+        let diag: Arc<Mutex<Option<std::sync::mpsc::Sender<DiagOut>>>> = Arc::new(Mutex::new(None));
         let (run, dead) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
         let th = {
-            let (frame, run, dead) = (frame.clone(), run.clone(), dead.clone());
+            let (frame, run, dead, diag) = (frame.clone(), run.clone(), dead.clone(), diag.clone());
             thread::spawn(move || {
                 let (mut sent, mut last) = (u64::MAX, std::time::Instant::now());
                 let mut prev: Option<Vec<Rgb>> = None; // HID++: zuletzt gesendeter Frame (nur Aenderungen senden)
                 while run.load(Relaxed) {
+                    // Diagnose laeuft hier im Sende-Thread: so kommt sie nie den Farb-Frames in die Quere
+                    let req = diag.lock().unwrap().take();
+                    if let Some(tx) = req { let _ = tx.send(run_diag(&dev, proto, geo.0, hidpp.as_ref())); }
                     thread::sleep(Duration::from_millis(8));
                     let (colors, gen) = { let g = frame.lock().unwrap(); (g.colors.clone(), g.gen) };
                     let keepalive = !matches!(proto, Proto::Razer | Proto::Logitech | Proto::LogiTkl) && last.elapsed() > Duration::from_millis(500);
@@ -451,7 +527,15 @@ impl Kb {
             })
         };
         let nled = match proto { Proto::Sino => SINO_NLED, Proto::Razer | Proto::Logitech | Proto::LogiTkl => NLED, Proto::Mouse => 2 };
-        Ok(Kb { frame, run, dead, th: Some(th), name: c.name.clone(), proto, nled, status: c.status })
+        let wireless = c.hidpp.is_some_and(|h| h.idx != 0xFF);
+        Ok(Kb { frame, run, dead, th: Some(th), name: c.name.clone(), proto, nled, status: c.status, key: c.key, wireless, diag })
+    }
+
+    /// Diagnose anfordern; das Ergebnis kommt ueber den Kanal (die UI blockiert nicht).
+    pub fn diag(&self) -> std::sync::mpsc::Receiver<DiagOut> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        *self.diag.lock().unwrap() = Some(tx);
+        rx
     }
 
     pub fn set(&self, colors: &[Rgb]) {

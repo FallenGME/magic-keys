@@ -15,6 +15,7 @@ pub const MKEYS: [&str; 4] = ["M1", "M2", "M3", "MR"];
 pub struct G15 {
     dev: Option<HidDevice>, // None = Vorschau ohne Geraet (Debug-Argument g15), sendet nichts
     pub name: &'static str,
+    pub pid: u16,
     pub lcd: bool, // hat ein Display (G11 nicht)
     pub state: [u8; 3], // Tasten-Stufe, Display-Stufe, M-LED-Maske (Bit 0..3 = M1, M2, M3, MR; 1 = an)
     pub dead: bool,
@@ -44,7 +45,7 @@ pub fn find() -> (Option<G15>, String) {
         match read(&dev) {
             Some(s) => {
                 let _ = writeln!(rep, "-> {}: Zustand gelesen {s:?} (ungetestet)", m.1);
-                return (Some(G15 { dev: Some(dev), name: m.1, lcd: m.2, state: s, dead: false, last_read: Instant::now() }), rep);
+                return (Some(G15 { dev: Some(dev), name: m.1, pid: m.0, lcd: m.2, state: s, dead: false, last_read: Instant::now() }), rep);
             }
             None => rep.push_str("-> keine Antwort auf Report 0x02\n"),
         }
@@ -54,7 +55,7 @@ pub fn find() -> (Option<G15>, String) {
 
 impl G15 {
     /// Vorschau fuer Screenshots: keine Verbindung, es wird nichts gesendet.
-    pub fn demo() -> G15 { G15 { dev: None, name: "Logitech G15", lcd: true, state: [2, 1, 0b0101], dead: false, last_read: Instant::now() } }
+    pub fn demo() -> G15 { G15 { dev: None, name: "Logitech G15", pid: 0xC222, lcd: true, state: [2, 1, 0b0101], dead: false, last_read: Instant::now() } }
 
     fn send(&mut self, cmd: u8, val: u8) {
         if let Some(d) = &self.dev { if d.send_feature_report(&report(cmd, val)).is_err() { self.dead = true; } }
@@ -74,6 +75,19 @@ impl G15 {
             Some(_) => false,
             None => { self.dead = true; true }
         }
+    }
+
+    /// Diagnose: Zustand lesen (Feature-Report 0x02) und Antwortzeit messen.
+    pub fn diag(&mut self) -> crate::kb::DiagOut {
+        use crate::kb::{Comm, DiagOut};
+        let mut log = vec!["G15: Zustand gelesen (Feature-Report 0x02)".to_string()];
+        let Some(d) = &self.dev else { return DiagOut { comm: Comm::Fail("Vorschau ohne Gerät".into()), fw: vec![], log } };
+        let t0 = Instant::now();
+        let comm = match read(d) {
+            Some(s) => { log.push(format!("G15: Antwort Tasten {} · Display {} · M-LEDs {:04b}", s[0], s[1], s[2])); self.state = s; Comm::Ok(t0.elapsed().as_secs_f32() * 1000., "Zustand gelesen".into()) }
+            None => Comm::Fail("keine Antwort auf Report 0x02".into()),
+        };
+        DiagOut { comm, fw: vec![], log }
     }
 
     pub fn caps(&self) -> Vec<(&'static str, &'static str, &'static str)> {

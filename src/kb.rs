@@ -40,12 +40,14 @@ const KNOWN: &[(u16, u16, &str, Proto)] = &[
 pub type Rgb = [u8; 3];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Proto { Sino, Razer, Mouse, Logitech }
+pub enum Proto { Sino, Razer, Mouse, Logitech, LogiTkl } // LogiTkl: Logitech per HID++ (G515 TKL), ohne Ziffernblock
 
 /// Faehigkeiten je Protokoll: (Funktion, Status, Hinweis). Status: Unterstützt / Teilweise unterstützt / Nicht unterstützt / Noch nicht getestet.
 impl Proto {
     /// Nutzt das Voll-Layout (ISO-DE/UK/ANSI) der Razer-Tastaturen.
-    pub fn full_layout(self) -> bool { matches!(self, Proto::Razer | Proto::Logitech) }
+    pub fn full_layout(self) -> bool { matches!(self, Proto::Razer | Proto::Logitech | Proto::LogiTkl) }
+    /// LED-Index = USB-HID-Tastencode (Logitech).
+    pub fn logi(self) -> bool { matches!(self, Proto::Logitech | Proto::LogiTkl) }
     pub fn caps(self, tested: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
         let mut v = match self {
             Proto::Mouse => vec![("Farben", tested, "2 Zonen: Mausrad und Logo")],
@@ -77,6 +79,7 @@ pub struct Candidate {
     pub rows: u8,
     pub cols: u8,
     pub path2: Option<CString>, // Logitech: zweite Schnittstelle (Reports 0x11), falls getrennt
+    pub hidpp: Option<Hidpp>,   // Logitech HID++: Geraete-Index und Feature-Indizes
 }
 
 // ---------- Razer ----------
@@ -120,7 +123,7 @@ fn probe(dev: &HidDevice, proto: Proto) -> Result<(u8, bool, String), String> {
 /// Wie `probe`, liefert fuer Razer zusaetzlich die Transaction-ID, auf die das Geraet antwortet.
 fn probe_tid(dev: &HidDevice, proto: Proto) -> Result<(u8, bool, String, u8), String> {
     if proto == Proto::Mouse { let _ = dev; return Ok((0, true, "(Maus: keine Abfrage, nur Direktmodus)".into(), 0)); }
-    if proto == Proto::Logitech { let _ = dev; return Ok((0, false, "(Logitech: keine Abfrage; Geraet laesst sich oeffnen)".into(), 0)); }
+    if proto.logi() { let _ = dev; return Ok((0, false, "(Logitech: keine Abfrage; Geraet laesst sich oeffnen)".into(), 0)); }
     if proto == Proto::Razer { // harmlos: Firmware-Version lesen, dabei die passende Transaction-ID finden
         let mut first = None;
         for tid in TRANSACTION_IDS {
@@ -160,6 +163,19 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
             logi.push((pid, d.usage(), d.path().to_owned()));
             continue;
         }
+        // Logitech HID++ 2.0 (z. B. G515 LIGHTSPEED TKL, per Kabel oder Empfaenger): nur abfragen, ob Per-Key-Beleuchtung da ist
+        if vid == LOGITECH && d.usage_page() == 0xFF00 && d.usage() == 0x0002 && !LOGI_KB.iter().any(|k| k.0 == pid) {
+            let found = api.open_path(d.path()).ok().and_then(|h| hidpp_probe(&h));
+            let _ = writeln!(rep, "{:04x}:{:04x} Logitech HID++ usage=ff00/0002 {}\n    -> {}", vid, pid, d.path().to_string_lossy(),
+                found.as_ref().map_or("keine Per-Key-Beleuchtung (0x8081) gefunden".to_string(), |(h, n)| format!("{n}: Geraet 0x{:02X}, 0x8081 an Index {}, 0x8071 an Index {} (ungetestet)", h.idx, h.perkey, h.rgb)));
+            // nur TKL-Modelle: das Layout hat dann keinen Ziffernblock (Vollformat-Modelle per HID++ sind noch nicht eingebaut)
+            if let Some((h, n)) = found.filter(|(_, n)| n.contains("TKL") || pid == 0xC355) {
+                let name = if n.is_empty() { "Logitech G515 TKL".to_string() } else if n.starts_with("Logitech") { n } else { format!("Logitech {n}") };
+                cands.push(Candidate { path: d.path().to_owned(), name, proto: Proto::LogiTkl, model: Some(0), strict: true, known: true, key: (vid, pid),
+                    status: "Noch nicht getestet", tid: 0, rows: 6, cols: 22, path2: None, hidpp: Some(h) });
+            }
+            continue;
+        }
         if d.usage_page() == 1 && d.usage() == 6 && !kbs.iter().any(|k| k.0 == (vid, pid)) {
             kbs.push(((vid, pid), format!("{} {} ({:04x}:{:04x})", d.manufacturer_string().unwrap_or(""), d.product_string().unwrap_or("Tastatur"), vid, pid)));
         }
@@ -189,7 +205,7 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
         let (m, st) = model.map_or((None, false), |(m, st, _)| (Some(m), st));
         let status = match (vid, pid) { (RAZER, 0x025D) | (0x258A, 0x017E) => "Unterstützt", (ROCCAT, _) => "Teilweise getestet", _ => "Noch nicht getestet" };
         let (rows, cols) = rz.map_or((6, 22), |k| (k.2, k.3));
-        cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: known.is_some() || rz.is_some(), key: (vid, pid), status, tid, rows, cols, path2: None });
+        cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: known.is_some() || rz.is_some(), key: (vid, pid), status, tid, rows, cols, path2: None, hidpp: None });
     }
     for (pid, name) in LOGI_KB {
         let mine: Vec<&(u16, u16, CString)> = logi.iter().filter(|l| l.0 == *pid).collect();
@@ -200,7 +216,7 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
         let ok = api.open_path(&k.2).is_ok();
         let _ = writeln!(rep, "    -> {name}: {}", if ok { "Schnittstelle laesst sich oeffnen (Protokoll ungetestet)" } else { "Schnittstelle nicht oeffenbar" });
         cands.push(Candidate { path: k.2.clone(), name: name.to_string(), proto: Proto::Logitech, model: ok.then_some(0), strict: false, known: true, key: (LOGITECH, *pid),
-            status: "Noch nicht getestet", tid: 0, rows: 6, cols: 22, path2: ctl.map(|c| c.2.clone()) });
+            status: "Noch nicht getestet", tid: 0, rows: 6, cols: 22, path2: ctl.map(|c| c.2.clone()), hidpp: None });
     }
     if !cands.iter().any(|c| c.model.is_some()) {
         rep.push_str("\nKeine unterstuetzte Tastatur gefunden.\n");
@@ -263,8 +279,133 @@ fn logi_frame(dev: &HidDevice, ctl: Option<&HidDevice>, colors: &[Rgb]) -> bool 
     ok
 }
 
+// ---------- Logitech HID++ 2.0 (G515 LIGHTSPEED TKL) ----------
+// Quelle: Solaar (offenes Linux-Tool). Lange Reports 0x11 (20 Byte): [0x11, Geraet, Feature-Index, Funktion<<4 | SWID, Daten...].
+// Geraet 0xFF = per Kabel, 1..6 = Platz am LIGHTSPEED-Empfaenger. Feature-Indizes fragt man ueber Root (Index 0) ab.
+const SWID: u8 = 0x0D;
+const F_NAME: u16 = 0x0005;
+const F_RGB: u16 = 0x8071; // RGB-Effekte: Software-Kontrolle an/aus
+const F_PERKEY: u16 = 0x8081; // Per-Key-Beleuchtung v2
+const F_PROFILES: u16 = 0x8100;
+const F_PROFILE_MGMT: u16 = 0x8101;
+const IO_ERR: u8 = 0xFE;
+
+/// Ein HID++-Geraet: Index, gefundene Feature-Indizes und welche Tasten-Zonen es gibt (Bitmaske, Bit i = Zone i).
+#[derive(Clone, Copy)]
+pub struct Hidpp { idx: u8, perkey: u8, rgb: u8, prof: Option<(u8, bool)>, zones: [u8; 42] }
+
+fn hpp(dev: &HidDevice, idx: u8, feat: u8, func: u8, args: &[u8], wait_ms: u64) -> Result<[u8; 20], u8> {
+    let mut b = [0u8; 20];
+    b[..4].copy_from_slice(&[0x11, idx, feat, func << 4 | SWID]);
+    b[4..4 + args.len()].copy_from_slice(args);
+    'retry: for attempt in 0..4u64 {
+        dev.write(&b).map_err(|_| IO_ERR)?;
+        let t0 = std::time::Instant::now();
+        loop {
+            let left = wait_ms.saturating_sub(t0.elapsed().as_millis() as u64);
+            if left == 0 { return Err(0); }
+            let mut r = [0u8; 20];
+            let n = dev.read_timeout(&mut r, left as i32).map_err(|_| IO_ERR)?;
+            if n == 0 { return Err(0); }
+            if r[1] != idx { continue; }
+            if r[2] == feat && r[3] == b[3] { return Ok(r); }
+            if r[2] == 0xFF && r[3] == feat && r[4] == b[3] { // HID++-2.0-Fehler; 0x08 = beschaeftigt -> kurz warten
+                if r[5] == 0x08 && attempt < 3 { thread::sleep(Duration::from_millis(30 * (attempt + 1))); continue 'retry; }
+                return Err(r[5]);
+            }
+        }
+    }
+    Err(0)
+}
+
+fn hpp_feature(dev: &HidDevice, idx: u8, id: u16, wait_ms: u64) -> Option<u8> {
+    hpp(dev, idx, 0, 0, &[(id >> 8) as u8, id as u8], wait_ms).ok().map(|r| r[4]).filter(|&i| i != 0)
+}
+
+fn hpp_name(dev: &HidDevice, idx: u8) -> Option<String> {
+    let f = hpp_feature(dev, idx, F_NAME, 150)?;
+    let len = hpp(dev, idx, f, 0, &[], 150).ok()?[4] as usize;
+    let mut name = Vec::new();
+    while name.len() < len.min(64) {
+        let r = hpp(dev, idx, f, 1, &[name.len() as u8], 150).ok()?;
+        let part: Vec<u8> = r[4..].iter().copied().take_while(|&c| c != 0).collect();
+        if part.is_empty() { break; }
+        name.extend(part);
+    }
+    Some(String::from_utf8_lossy(&name[..name.len().min(len)]).trim().to_string())
+}
+
+/// Harmlos: fragt nur Feature-Indizes, Namen und Tasten-Zonen ab (keine Farben, keine Einstellungen).
+fn hidpp_probe(dev: &HidDevice) -> Option<(Hidpp, String)> {
+    for idx in [0xFFu8, 1, 2, 3, 4, 5, 6] {
+        let Some(perkey) = hpp_feature(dev, idx, F_PERKEY, 120) else { continue };
+        let rgb = hpp_feature(dev, idx, F_RGB, 150)?;
+        let prof = hpp_feature(dev, idx, F_PROFILE_MGMT, 150).map(|i| (i, true)).or_else(|| hpp_feature(dev, idx, F_PROFILES, 150).map(|i| (i, false)));
+        let mut zones = [0u8; 42];
+        for page in 0..3u8 {
+            if let Ok(r) = hpp(dev, idx, perkey, 0, &[0, 0, page], 150) { zones[page as usize * 14..page as usize * 14 + 14].copy_from_slice(&r[6..20]); }
+        }
+        return Some((Hidpp { idx, perkey, rgb, prof, zones }, hpp_name(dev, idx).unwrap_or_default()));
+    }
+    None
+}
+
+impl Hidpp {
+    fn has(&self, z: u8) -> bool { self.zones.iter().all(|&b| b == 0) || (self.zones[z as usize / 8] >> (z % 8)) & 1 == 1 }
+    /// Software-Kontrolle uebernehmen (wie Solaar): Onboard-Profile in den Host-Modus, dann 0x8071 SetSWControl(3, 4).
+    fn claim(&self, dev: &HidDevice) -> Result<(), String> {
+        match self.prof { Some((i, true)) => { let _ = hpp(dev, self.idx, i, 6, &[0x05], 300); } Some((i, false)) => { let _ = hpp(dev, self.idx, i, 1, &[0x02], 300); } None => {} }
+        hpp(dev, self.idx, self.rgb, 5, &[0x01, 0x03, 0x04], 300).map(|_| ()).map_err(|e| format!("Logitech: Software-Kontrolle abgelehnt (Fehler 0x{e:02X})"))
+    }
+    /// Kontrolle zurueckgeben: Tastatur zeigt wieder ihre eigene Beleuchtung.
+    fn release(&self, dev: &HidDevice) {
+        let _ = hpp(dev, self.idx, self.rgb, 5, &[0x01, 0x00, 0x00], 300);
+        match self.prof { Some((i, true)) => { let _ = hpp(dev, self.idx, i, 6, &[0x03], 300); } Some((i, false)) => { let _ = hpp(dev, self.idx, i, 1, &[0x01], 300); } None => {} }
+    }
+}
+
+/// LED-Index (USB-HID-Tastencode) -> HID++-Zone: Buchstaben bis Menue = Code - 3, Strg/Shift/Alt/Win = Code - 0x78.
+fn hidpp_zone(usage: u8) -> Option<u8> {
+    match usage { 0x04..=0x65 => Some(usage - 3), 0xE0..=0xE7 => Some(usage - 0x78), _ => None }
+}
+
+/// Pakete fuer einen Frame: nur geaenderte Tasten; gleiche Farben (ab 4 Tasten) gebuendelt mit Funktion 6 (13 Zonen je Paket),
+/// der Rest mit Funktion 1 (4 Tasten je Paket). Danach Funktion 7 = Frame anzeigen.
+fn hidpp_packets(h: &Hidpp, prev: Option<&[Rgb]>, colors: &[Rgb]) -> Vec<(u8, Vec<u8>)> {
+    let mut groups: Vec<(Rgb, Vec<u8>)> = vec![];
+    for (a, b) in LOGI_USAGES {
+        for u in a..=b {
+            let c = colors.get(u as usize).copied().unwrap_or([0; 3]);
+            if prev.is_some_and(|p| p.get(u as usize) == Some(&c)) { continue; }
+            let Some(mut z) = hidpp_zone(u) else { continue };
+            if u == 0x48 && !h.has(z) && h.has(155) { z = 155; } // Pause liegt je nach Modell auf Zone 69 oder 155
+            if !h.has(z) { continue; }
+            match groups.iter_mut().find(|g| g.0 == c) { Some(g) => g.1.push(z), None => groups.push((c, vec![z])) }
+        }
+    }
+    let (mut out, mut single) = (vec![], vec![]);
+    for (c, zs) in groups {
+        if zs.len() > 3 { for ch in zs.chunks(13) { let mut p = c.to_vec(); p.extend_from_slice(ch); out.push((6, p)); } }
+        else { for z in zs { single.extend_from_slice(&[z, c[0], c[1], c[2]]); } }
+    }
+    for ch in single.chunks(16) { out.push((1, ch.to_vec())); }
+    out.push((7, vec![0]));
+    out
+}
+
+/// false = Verbindung weg. Fehler einzelner Pakete (z. B. Tastatur schlaeft) erzwingen beim naechsten Frame ein volles Neusenden.
+fn hidpp_frame(dev: &HidDevice, h: &Hidpp, prev: &mut Option<Vec<Rgb>>, colors: &[Rgb]) -> bool {
+    let mut ok = true;
+    for (func, args) in hidpp_packets(h, prev.as_deref(), colors) {
+        match hpp(dev, h.idx, h.perkey, func, &args, 200) { Ok(_) => {} Err(IO_ERR) => return false, Err(_) => ok = false }
+    }
+    *prev = ok.then(|| colors.to_vec());
+    true
+}
+
 fn send(dev: &HidDevice, dev2: Option<&HidDevice>, proto: Proto, geo: (u8, u8, u8), colors: &[Rgb]) -> bool {
     match proto {
+        Proto::LogiTkl => true, // eigener Weg im Sende-Thread (braucht den vorigen Frame)
         Proto::Logitech => logi_frame(dev, dev2, colors),
         Proto::Sino => dev.send_feature_report(&sino_frame(colors)).is_ok(),
         Proto::Razer => razer_frame(dev, geo.0, geo.1, geo.2, colors).is_ok(),
@@ -284,6 +425,7 @@ impl Kb {
         let dev2 = match &c.path2 { Some(p) => Some(api.open_path(p).map_err(|e| e.to_string())?), None => None };
         probe(&dev, c.proto)?;
         let proto = c.proto;
+        let hidpp = match &c.hidpp { Some(h) => { h.claim(&dev)?; Some(*h) } None => None };
         let geo = (c.tid, c.rows, c.cols); // Razer: Transaction-ID und Matrixgroesse
         let frame = Arc::new(Mutex::new(Frame { colors: vec![[0; 3]; NLED], gen: 0 }));
         let (run, dead) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false)));
@@ -291,21 +433,24 @@ impl Kb {
             let (frame, run, dead) = (frame.clone(), run.clone(), dead.clone());
             thread::spawn(move || {
                 let (mut sent, mut last) = (u64::MAX, std::time::Instant::now());
+                let mut prev: Option<Vec<Rgb>> = None; // HID++: zuletzt gesendeter Frame (nur Aenderungen senden)
                 while run.load(Relaxed) {
                     thread::sleep(Duration::from_millis(8));
                     let (colors, gen) = { let g = frame.lock().unwrap(); (g.colors.clone(), g.gen) };
-                    let keepalive = !matches!(proto, Proto::Razer | Proto::Logitech) && last.elapsed() > Duration::from_millis(500);
+                    let keepalive = !matches!(proto, Proto::Razer | Proto::Logitech | Proto::LogiTkl) && last.elapsed() > Duration::from_millis(500);
                     if gen != sent || keepalive {
-                        if !send(&dev, dev2.as_ref(), proto, geo, &colors) { dead.store(true, Relaxed); return; }
+                        let ok = match &hidpp { Some(h) => hidpp_frame(&dev, h, &mut prev, &colors), None => send(&dev, dev2.as_ref(), proto, geo, &colors) };
+                        if !ok { dead.store(true, Relaxed); return; }
                         sent = gen;
                         last = std::time::Instant::now();
                     }
                 }
                 // Razer bleibt sonst im letzten Frame: zurueck auf Spektrum-Effekt (Sino/Maus: Geraet schliessen reicht)
                 if proto == Proto::Razer { let _ = razer_send(&dev, &razer_report(geo.0, 0x0F, 0x02, &[0x01, 0x05, 0x03, 0, 0, 0])); }
+                if let Some(h) = &hidpp { h.release(&dev); } // G515: zurueck zur eigenen Beleuchtung
             })
         };
-        let nled = match proto { Proto::Sino => SINO_NLED, Proto::Razer | Proto::Logitech => NLED, Proto::Mouse => 2 };
+        let nled = match proto { Proto::Sino => SINO_NLED, Proto::Razer | Proto::Logitech | Proto::LogiTkl => NLED, Proto::Mouse => 2 };
         Ok(Kb { frame, run, dead, th: Some(th), name: c.name.clone(), proto, nled, status: c.status })
     }
 
@@ -335,6 +480,24 @@ pub fn fingerprint() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hidpp_pakete_wie_solaar() {
+        let h = super::Hidpp { idx: 0xFF, perkey: 0x0A, rgb: 0x09, prof: None, zones: [0; 42] }; // leere Maske = alle Zonen
+        let mut colors = vec![[0u8; 3]; super::NLED];
+        colors[0x04] = [1, 2, 3]; // A -> Zone 1
+        colors[0xE0] = [4, 5, 6]; // linke Strg -> Zone 104
+        let p = super::hidpp_packets(&h, None, &colors);
+        assert!(p.iter().any(|(f, a)| *f == 1 && a.windows(4).any(|w| w == [1, 1, 2, 3])), "A einzeln mit Funktion 1");
+        assert!(p.iter().any(|(f, a)| *f == 1 && a.windows(4).any(|w| w == [104, 4, 5, 6])), "Strg = Code - 0x78");
+        assert!(p.iter().filter(|(f, _)| *f == 6).all(|(_, a)| a.len() <= 16 && a[..3] == [0, 0, 0]), "schwarze Tasten gebuendelt, max. 13 Zonen");
+        assert_eq!(p.last().unwrap(), &(7, vec![0]), "zum Schluss Frame anzeigen");
+        // naechster Frame: nur die geaenderte Taste
+        let mut next = colors.clone();
+        next[0x05] = [9, 9, 9];
+        let q = super::hidpp_packets(&h, Some(&colors), &next);
+        assert_eq!(q, vec![(1, vec![2, 9, 9, 9]), (7, vec![0])]);
+    }
+
     #[test]
     fn logitech_pakete_entsprechen_g810_protokoll() {
         let mut colors = vec![[0u8; 3]; super::NLED];

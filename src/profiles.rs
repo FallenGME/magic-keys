@@ -3,7 +3,7 @@
 use super::*;
 use store::{Action, Profile, Step};
 
-fn proto_id(p: Proto) -> &'static str { match p { Proto::Razer => "razer", Proto::Logitech => "logi", _ => "isy" } }
+fn proto_id(p: Proto) -> &'static str { match p { Proto::Razer => "razer", Proto::Logitech | Proto::LogiTkl => "logi", _ => "isy" } }
 
 impl Studio {
     fn prof_dir() -> PathBuf { PathBuf::from(data_path("profile")) }

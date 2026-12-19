@@ -262,7 +262,7 @@ impl Studio {
     // ---------- Geraete ----------
     fn file(&self, base: &str) -> String {
         let suffix = if self.proto.full_layout() && layout::kind() != layout::Kind::IsoDe { format!("_{}", layout::kind_id(layout::kind())) } else { String::new() };
-        data_path(&format!("{base}_{}{suffix}.json", match self.proto { Proto::Razer => "razer", Proto::Logitech => "logi", _ => "isy" }))
+        data_path(&format!("{base}_{}{suffix}.json", match self.proto { Proto::Razer => "razer", Proto::Logitech | Proto::LogiTkl => "logi", _ => "isy" }))
     }
 
     fn set_layout(&mut self, k: layout::Kind) {

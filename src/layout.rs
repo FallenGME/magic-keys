@@ -100,7 +100,11 @@ pub fn build_with(proto: Proto, kind: Kind) -> Layout {
         }
         maxw = maxw.max(x);
     }
-    if proto == Proto::Logitech { keys.retain(|k| k.label.is_empty() || usage(k.id).is_some()); } // Medientasten/Fn hat die G-Serie nicht
+    if proto.logi() { keys.retain(|k| k.label.is_empty() || usage(k.id).is_some()); } // Medientasten/Fn hat die G-Serie nicht
+    if proto == Proto::LogiTkl { // TKL: ohne Ziffernblock
+        keys.retain(|k| k.id != "numlock" && !(k.id.starts_with('n') && k.id.len() > 1));
+        maxw = keys.iter().map(|k| k.x + k.w).fold(0., f32::max);
+    }
     Layout { keys, w: maxw, h: y + 1.0 }
 }
 
@@ -132,7 +136,7 @@ pub fn usage(id: &str) -> Option<u8> {
 
 pub fn defaults(proto: Proto) -> Vec<(&'static str, usize)> {
     let razer = proto.full_layout();
-    let logi = proto == Proto::Logitech;
+    let logi = proto.logi();
     (if !razer { ISY_DEF } else { match kind() { Kind::IsoDe => RAZER_DEF, Kind::IsoUk => RAZER_UK_DEF, Kind::AnsiUs => RAZER_US_DEF } }).split_whitespace().filter_map(|t| {
         let (id, v) = t.rsplit_once('=')?;
         let slot = if razer { let (r, c) = v.split_once(',')?; c.parse::<usize>().ok()? * 6 + r.parse::<usize>().ok()? } else { v.parse().ok()? };
@@ -161,6 +165,19 @@ mod tests {
             std::fs::write(std::env::temp_dir().join(format!("layout_{name}.json")), format!("[{}]", v.join(","))).unwrap();
         }
         set_kind(Kind::IsoDe);
+    }
+
+    #[test]
+    fn g515_tkl_ohne_ziffernblock() {
+        let _g = KIND_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_kind(Kind::IsoDe);
+        let full = build(Proto::Logitech);
+        let tkl = build(Proto::LogiTkl);
+        let n = |l: &Layout| l.keys.iter().filter(|k| !k.label.is_empty()).count();
+        assert!(tkl.keys.iter().all(|k| k.id != "numlock" && k.id != "n5" && k.id != "nenter"));
+        assert!(tkl.keys.iter().any(|k| k.id == "n") && tkl.keys.iter().any(|k| k.id == "right"));
+        assert_eq!(n(&full) - n(&tkl), 17, "genau der Ziffernblock fehlt");
+        assert!(tkl.w < full.w - 3.0, "schmaler: {} statt {}", tkl.w, full.w);
     }
 
     #[test]

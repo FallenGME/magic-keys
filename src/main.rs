@@ -13,6 +13,7 @@ mod photo;
 mod profiles;
 mod store;
 mod kb;
+mod g15;
 mod keys;
 mod layout;
 mod script;
@@ -127,6 +128,7 @@ struct Studio {
     focus: FocusHandle,
     kb: Option<Kb>,
     mouse: Option<Kb>,
+    g15: Option<g15::G15>, // Logitech G15/G11: kein RGB, nur Beleuchtungsstufen und M-LEDs
     cands: Vec<Candidate>,
     others: Vec<String>,
     layout: layout::Layout,
@@ -200,7 +202,7 @@ struct Studio {
 
 impl Studio {
     fn new(cx: &mut Context<Self>) -> Self {
-        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, cands: vec![], others: vec![], layout: layout::build(Proto::Sino),
+        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, cands: vec![], others: vec![], layout: layout::build(Proto::Sino),
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
@@ -230,6 +232,8 @@ impl Studio {
         s.init_profiles();
         if std::env::args().any(|a| a == "page1") { s.page = 1; }
         if std::env::args().any(|a| a == "page2") { s.page = 2; }
+        if std::env::args().any(|a| a == "page3") { s.page = 3; }
+        if std::env::args().any(|a| a == "g15") && s.g15.is_none() { s.g15 = Some(g15::G15::demo()); } // Debug: G15-Ansicht ohne Geraet (sendet nichts)
         if std::env::args().any(|a| a == "sect1") { s.sect = 1; }
         if std::env::args().any(|a| a == "isy") { // Debug: ISY-Ansicht ohne angeschlossene ISY (sendet nichts), mit Regenbogen links
             s.kb = None; s.set_proto(Proto::Sino); s.page = 1; DEBUG_ISY.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -294,8 +298,13 @@ impl Studio {
     fn connect(&mut self) {
         self.kb = None;
         self.mouse = None;
-        let (cands, others, rep) = kb::scan();
+        self.g15 = None;
+        let (cands, others, mut rep) = kb::scan();
+        let (g15, grep) = g15::find();
+        rep.push_str(&grep);
         let _ = std::fs::write(data_path("scan.txt"), &rep);
+        // eine G15 hat kein RGB: sie laeuft neben der Tastatur als eigenes Geraet und taucht nicht als "nicht unterstuetzt" auf
+        let others: Vec<String> = others.into_iter().filter(|o| g15.is_none() || !o.contains("(046d:c22")).collect();
         let best = |mouse: bool| cands.iter().filter(|c| c.model.is_some() && (c.proto == Proto::Mouse) == mouse)
             .max_by_key(|c| (c.strict, c.known, c.key.1 == 0x2C92)).map(Kb::open); // Kabel vor Dongle
         let mut msg = vec![];
@@ -305,6 +314,11 @@ impl Studio {
             None => msg.push(if others.is_empty() { "keine Tastatur gefunden".into() } else { "Tastatur erkannt, aber nicht unterstützt".into() }),
         }
         match best(true) { Some(Ok(k)) => { msg.push(format!("{} verbunden", k.name)); self.mouse = Some(k); } Some(Err(e)) => msg.push(format!("Maus-Fehler: {e}")), None => {} }
+        if let Some(g) = g15 {
+            msg.retain(|m| m != "keine Tastatur gefunden");
+            msg.push(format!("{} verbunden (nur Beleuchtungsstufen, kein RGB)", g.name));
+            self.g15 = Some(g);
+        }
         let caps: Vec<serde_json::Value> = [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten().map(|k| serde_json::json!({
             "name": k.name, "status": k.status, "leds": k.nled,
             "funktionen": k.proto.caps(k.status).iter().map(|c| serde_json::json!({ "name": c.0, "status": c.1, "hinweis": c.2 })).collect::<Vec<_>>() })).collect();
@@ -363,6 +377,7 @@ impl Studio {
             self.kb = None; self.status = "Tastatur-Verbindung verloren – oben neu suchen".into(); dirty = true;
         }
         if self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) { self.mouse = None; dirty = true; }
+        if let Some(g) = self.g15.as_mut() { dirty |= g.poll(); if g.dead { self.g15 = None; } }
         for e in input::drain() {
             self.bright = if e == input::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10) };
             self.status = format!("Helligkeit {} %", self.bright);
@@ -461,7 +476,7 @@ impl Studio {
     fn install_update(&mut self, cx: &mut Context<Self>) {
         let st = self.upd.lock().unwrap().clone();
         if let updater::State::Ready(_, path) = st {
-            self.kb = None; self.mouse = None; // Geraete sauber schliessen, bevor die neue Instanz startet
+            self.kb = None; self.mouse = None; self.g15 = None; // Geraete sauber schliessen, bevor die neue Instanz startet
             match updater::apply(&path) {
                 Ok(_) => cx.quit(),
                 Err(e) => { self.status = format!("Update fehlgeschlagen: {e}"); self.connect(); }
@@ -641,8 +656,9 @@ impl Studio {
     }
 
     fn header(&self, cx: &mut Context<Self>) -> Div {
-        let ok = self.kb.is_some() || self.mouse.is_some();
-        let names: Vec<String> = [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten().map(|k| k.name.clone()).collect();
+        let ok = self.kb.is_some() || self.mouse.is_some() || self.g15.is_some();
+        let mut names: Vec<String> = [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten().map(|k| k.name.clone()).collect();
+        if let Some(g) = &self.g15 { names.push(g.name.to_string()); }
         let label = if names.is_empty() { "Kein Gerät".to_string() } else { names.join(" + ") };
         let wc = |id: &'static str, glyph: &'static str, area: WindowControlArea, hot: u32| {
             div().id(id).w(sp(46.)).h_full().flex().items_center().justify_center()
@@ -700,6 +716,14 @@ impl Studio {
         for k in [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten() {
             list = list.child(div().px_3().pt_1().text_size(sp(11.)).text_color(rgb(MUTED)).child(format!("Fähigkeiten – {}", k.name)));
             for (f, st, note) in k.proto.caps(k.status) {
+                let col = match st { "Unterstützt" => OK, "Nicht unterstützt" => WARN, _ => MUTED };
+                list = list.child(div().flex().items_center().gap_2().px_3().text_size(sp(12.))
+                    .child(div().w(sp(150.)).child(f)).child(div().w(sp(120.)).text_color(rgb(col)).child(st)).child(div().flex_1().text_size(sp(10.)).text_color(rgb(MUTED)).child(note)));
+            }
+        }
+        if let Some(g) = &self.g15 {
+            list = list.child(div().px_3().pt_1().text_size(sp(11.)).text_color(rgb(MUTED)).child(format!("Fähigkeiten – {} (verbunden)", g.name)));
+            for (f, st, note) in g.caps() {
                 let col = match st { "Unterstützt" => OK, "Nicht unterstützt" => WARN, _ => MUTED };
                 list = list.child(div().flex().items_center().gap_2().px_3().text_size(sp(12.))
                     .child(div().w(sp(150.)).child(f)).child(div().w(sp(120.)).text_color(rgb(col)).child(st)).child(div().flex_1().text_size(sp(10.)).text_color(rgb(MUTED)).child(note)));
@@ -957,6 +981,7 @@ impl Render for Studio {
             .child(match (self.page, self.kb.is_some(), self.mouse.is_some()) {
                 (1, k, _) if k || DEBUG_ISY.load(std::sync::atomic::Ordering::Relaxed) => self.device_page(cx, false),
                 (2, _, true) => self.device_page(cx, true),
+                (3, _, _) if self.g15.is_some() => self.device_page(cx, false),
                 _ => self.home(cx),
             })
             .child(div().px_5().py_2().border_t_1().border_color(rgb(LINE)).text_size(sp(12.)).text_color(rgb(MUTED)).child(self.status.clone()))

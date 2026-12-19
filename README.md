@@ -7,6 +7,8 @@ Kleine Per-Key-RGB-Steuerung für Windows, gebaut mit Rust und [GPUI](https://cr
 | Razer Ornata V2 (`1532:025d`) | Razer Chroma (Extended Matrix) | Gerät antwortet korrekt, LED-Slots per Auto-Scan prüfen |
 | ISY IGK-6500 (`258A:017E`) | Sinowealth, Report 6 | getestet: Farben pro Taste, Effekte und Helligkeit (per Software) |
 | ROCCAT Kone Pro Air (Kabel `1E7D:2C92`, Dongle `2C8E`) | Direktmodus, 2 LEDs | ungetestet |
+| Logitech G410/G512/G513/G610/G810/G PRO | G810-Protokoll, Per-Key-RGB | ungetestet |
+| Logitech G15 (`046D:C222`), G15 v2 (`C227`), G11 (`C225`) | Feature-Report 0x02 | ungetestet. **Kein RGB**: nur Tasten-Beleuchtung (aus/schwach/hell), Display-Beleuchtung (nicht G11) und die LEDs M1/M2/M3/MR. Display-Inhalt und G-Tasten werden nicht unterstützt. |
 
 ## Installation
 `Magic-Keys-Setup-<version>.exe` von der [Release-Seite](https://github.com/FallenGME/magic-keys/releases/latest) laden und ausführen.
@@ -69,4 +71,5 @@ Neue Version veröffentlichen: Version in `Cargo.toml` erhöhen, dann mit gesetz
 
 ## Quellen
 Die Protokolle stammen aus offener Dokumentation: [OpenRazer](https://github.com/openrazer/openrazer) und
-[OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) (Razer, ROCCAT Kone Pro Air).
+[OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) (Razer, ROCCAT Kone Pro Air), [g810-led](https://github.com/MatMoul/g810-led)
+(Logitech G-Serie) und dem Linux-Treiber `hid-lg-g15.c` (Logitech G15/G11).

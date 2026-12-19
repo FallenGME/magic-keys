@@ -137,7 +137,15 @@ impl Studio {
             let art = div().flex().gap_4().child(z(self.mcolors[0])).child(z(self.mcolors[1]));
             grid = grid.child(tile("tmouse", m.name.clone(), format!("{} · Mausrad und Logo", m.status), art, 2, cx));
         }
-        if self.kb.is_none() && self.mouse.is_none() {
+        if let Some(g) = &self.g15 {
+            // einfarbige Tastatur: Stufe als Helligkeit eines blauen Balkens, dazu die M-LEDs
+            let lvl = [0x1a2433u32, 0x2b5d9e, 0x4aa3ff][g.state[0].min(2) as usize];
+            let mut ms = div().flex().gap_2();
+            for i in 0..4 { ms = ms.child(div().size(sp(12.)).rounded_full().bg(rgb(if g.state[2] & (1 << i) != 0 { 0xffb347 } else { 0x2b2b2b }))); }
+            let art = div().flex().flex_col().items_center().gap_3().child(div().w(sp(180.)).h(sp(56.)).rounded_md().bg(rgb(lvl)).border_1().border_color(rgb(LINE))).child(ms);
+            grid = grid.child(tile("tg15", g.name.to_string(), format!("Noch nicht getestet · Beleuchtung {}", g15::LEVELS[g.state[0].min(2) as usize]), art, 3, cx));
+        }
+        if self.kb.is_none() && self.mouse.is_none() && self.g15.is_none() {
             grid = grid.child(div().w(sp(520.)).p_5().flex().flex_col().gap_3().bg(rgb(PANEL))
                 .child(div().text_size(sp(15.)).font_weight(FontWeight::SEMIBOLD).child("Kein Gerät verbunden"))
                 .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Tastatur oder Maus per USB anschließen, dann „Scannen“ klicken. Neue Geräte werden auch automatisch erkannt. Läuft Razer Synapse, Logitech G HUB oder iCUE, kann es das Gerät blockieren."))
@@ -164,19 +172,25 @@ impl Studio {
     pub fn device_page(&self, cx: &mut Context<Self>, mouse: bool) -> Div {
         // Geraete-Tabs
         let mut tabs = div().flex().items_end().h(sp(52.)).px_5().gap_1().border_b_1().border_color(rgb(LINE));
-        for (id, name, pg, on) in [(Some(self.kb.as_ref()), "kb", 1u8, !mouse), (Some(self.mouse.as_ref()), "ms", 2u8, mouse)].into_iter()
-            .filter_map(|(d, i, p, o)| d.flatten().map(|k| (i, k.name.clone(), p, o))) {
-            let sid: &'static str = if id == "kb" { "dtab_kb" } else { "dtab_ms" };
+        let g15 = self.page == 3 && self.g15.is_some(); // G15: eigene, schlichte Seite (kein RGB)
+        let mut devs: Vec<(&'static str, String, u8, bool)> = [(self.kb.as_ref(), "dtab_kb", 1u8, !mouse && !g15), (self.mouse.as_ref(), "dtab_ms", 2u8, mouse)].into_iter()
+            .filter_map(|(d, i, p, o)| d.map(|k| (i, k.name.clone(), p, o))).collect();
+        if let Some(g) = &self.g15 { devs.push(("dtab_g15", g.name.to_string(), 3, g15)); }
+        for (sid, name, pg, on) in devs {
             tabs = tabs.child(div().id(sid).px_4().h_full().flex().flex_col().justify_end().cursor_pointer()
                 .child(div().pb_2().text_size(sp(13.)).text_color(rgb(if on { 0xffffff } else { MUTED })).child(name))
                 .child(div().h(sp(2.)).bg(rgb(if on { 0xffffff } else { BG })))
                 .on_click(cx.listener(move |t, _, _, cx| { t.page = pg; t.sect = 0; cx.notify(); })));
         }
-        let title = if mouse { self.mouse.as_ref().map(|m| m.name.clone()) } else { self.kb.as_ref().map(|k| k.name.clone()) }.unwrap_or_default();
-        let cur = self.active_sect();
+        let title = if g15 { self.g15.as_ref().map(|g| g.name.to_string()) } else if mouse { self.mouse.as_ref().map(|m| m.name.clone()) } else { self.kb.as_ref().map(|k| k.name.clone()) }.unwrap_or_default();
+        let cur = if g15 { 0 } else { self.active_sect() };
         let mut menu = div().flex().flex_col().gap_1().w(sp(230.)).flex_none().pt_6().pl_5()
             .child(div().text_size(sp(24.)).mb_4().child(title))
             .child(self.sect_item("s_light", "Beleuchtung", cur == 0).on_click(cx.listener(|t, _, _, cx| { t.open_sect(0); cx.notify(); })));
+        if g15 {
+            return div().flex_1().min_w_0().min_h_0().flex().flex_col().child(tabs)
+                .child(div().flex_1().min_w_0().min_h_0().flex().child(menu).child(div().id("pagebody").flex_1().min_w_0().min_h_0().p_5().overflow_y_scroll().child(self.g15_page(cx))));
+        }
         if !mouse {
             menu = menu
                 .child(self.sect_item("s_anim", if self.script.is_some() { "● Animation" } else { "Animation" }, cur == 3).on_click(cx.listener(|t, _, _, cx| { t.open_sect(3); cx.notify(); })))

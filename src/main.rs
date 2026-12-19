@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod anim;
 mod devdb;
+mod sysmon;
 mod generic;
 mod audio;
 mod editor;
@@ -57,7 +58,7 @@ fn data_path(name: &str) -> String {
     dir.join(name).to_string_lossy().into_owned()
 }
 
-const EXAMPLES: [(&str, &str); 18] = [
+const EXAMPLES: [(&str, &str); 19] = [
     ("01_klick_welle.lua", include_str!("../scripts/01_klick_welle.lua")),
     ("02_reaktiv.lua", include_str!("../scripts/02_reaktiv.lua")),
     ("03_regenbogen_welle.lua", include_str!("../scripts/03_regenbogen_welle.lua")),
@@ -76,6 +77,7 @@ const EXAMPLES: [(&str, &str); 18] = [
     ("16_lightning_strike.lua", include_str!("../scripts/16_lightning_strike.lua")),
     ("17_gamer.lua", include_str!("../scripts/17_gamer.lua")),
     ("18_musik_wellen.lua", include_str!("../scripts/18_musik_wellen.lua")),
+    ("19_system_anzeige.lua", include_str!("../scripts/19_system_anzeige.lua")),
 ];
 
 const LOCK_CAPS: Rgb = [255, 140, 0];
@@ -85,6 +87,22 @@ fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _
 
 /// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
 const LEGACY: &[(&str, &str)] = &[
+    // Entwicklungsstand vor v0.3.14 (Engine mit Equalizer, ohne Zustandsanzeige)
+    ("01_klick_welle.lua", "f1a0d986455bfb908e16c9f946c8eff77367832a72731bae61518843b2b4ae85"),
+    ("02_reaktiv.lua", "d5b9a552fc396c0aff9647e5598c959ba2029cf6a648f8fbfaa0a895b40b736f"),
+    ("03_regenbogen_welle.lua", "f5597e8e57cd7f8e17d64eb4f17972d38c3b42c9eb7c981a576f11c7d98a7f75"),
+    ("04_atmen.lua", "e1c0f604b8854b367d87d34722372ade1c65f5a835bffecd99609c35e9d80aa4"),
+    ("05_deutschland.lua", "91062b6e141e6272d8cee7445b5288aabf01c9be8ad62f3e93375a70bac53b66"),
+    ("17_gamer.lua", "2a5756361d10bc8c87337316060994fd8c8043712b8cd2f5d4acc4b316039da1"),
+    ("18_musik_wellen.lua", "0b963ee84be8303ac2c8fa213fdf9009288fdc5039d46f14622c89f0404a45b9"),
+    // v0.3.13: Engine ohne Equalizer, Musik-Wellen nur als Wellen
+    ("01_klick_welle.lua", "69c90f0ce0c35b214e39695f364699185c2c4f0da7ad5eaf7546bf8df87e9a79"),
+    ("02_reaktiv.lua", "397a23646cc0fb4a92357cef1cf79983cb64e0eae64f496ea415177023392676"),
+    ("03_regenbogen_welle.lua", "2b354d07249ac398bbc699d2821609a5c8fb7b0a87d68fd9461035671783adbf"),
+    ("04_atmen.lua", "634ae1f7df253ad3550c5019d9f6236b670b0deab5c8aee3e65f4dcb925a268a"),
+    ("05_deutschland.lua", "5bbeded0872dc0aa283e5b336eab3c4c639fc56a3c7fba0f157bbb832d98e210"),
+    ("17_gamer.lua", "783cb8d3931c9e7fe54a8b2a85d2ab3c4c390f14f54de99a2dbfe95950a1bbe9"),
+    ("18_musik_wellen.lua", "292d5e34aeacfceb5d005f93f3a329a60c198939e7d657f706ef7f4f317bd861"),
     // v0.3.12: Engine ohne Musik-Wellen
     ("01_klick_welle.lua", "9d824553920ceeae5b16472c5d4c1608ca961dbeac8b6c1e8b74dcfeadd72c66"),
     ("02_reaktiv.lua", "aac1bb5b66a8ec7df266af966bdb9fd590522768c68a203bc3b24b5bca971138"),

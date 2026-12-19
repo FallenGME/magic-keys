@@ -291,6 +291,7 @@ impl Studio {
         if l.uses("pause") { motion = motion.child(self.slider(cx, "p_pause", "Pause danach", if l.pause == 0 { "keine".into() } else { format!("{} s", l.pause) }, l.pause, 0, 30, 1, |l, v| l.pause = v)); }
         if l.uses("density") { any_motion = true; motion = motion.child(self.slider(cx, "p_dens", "Anzahl Sterne", format!("{}", l.density), l.density, 1, 60, 1, |l, v| l.density = v)); }
         if l.uses("dur") { motion = motion.child(self.choice(cx, "p_dur", "Leuchtdauer", &[("short", "Kurz"), ("medium", "Mittel"), ("long", "Lang")], &l.dur, |l, v| l.dur = v.into())); }
+        if l.uses("source") { any_motion = true; motion = motion.child(self.choice(cx, "p_src", "Zeigt", &anim::SOURCES, &l.src, |l, v| l.src = v.into())); }
         if l.uses("boost") { any_motion = true; motion = motion.child(self.slider(cx, "p_boost", "Empfindlichkeit", format!("{:.1}×", l.boost), (l.boost * 10.).round() as i32, 5, 30, 1, |l, v| l.boost = v as f64 / 10.)); }
 
         let mut when = div().flex().flex_col().gap_3();

@@ -3,22 +3,22 @@
 -- Die LAYERS-Tabelle kann hier von Hand geaendert oder im Editor wieder geladen werden.
 local LAYERS = {
   -- Welle
-  {fx="wave", alpha=1.00, start="auto", angle=20, speed=3, width=220, split=false, dur="medium", density=10, boost=1.00, trigger="keydown", target="self", mode="fade", every=3, cols={{18,0,45,100},{0,12,40,100},{18,0,45,100}}, bg=true},
+  {fx="wave", alpha=1.00, start="auto", angle=20, speed=3, width=220, split=false, dur="medium", density=10, boost=1.00, src="cpu", trigger="keydown", target="self", mode="fade", every=3, cols={{18,0,45,100},{0,12,40,100},{18,0,45,100}}, bg=true},
   -- Ring
-  {fx="ripple", alpha=1.00, start="onkeypress", angle=0, speed=22, width=140, split=false, dur="medium", density=10, boost=1.00, trigger="keydown", target="self", mode="fade", every=3, cols={{255,70,0,80},{255,0,80,0}}, bg=true},
+  {fx="ripple", alpha=1.00, start="onkeypress", angle=0, speed=22, width=140, split=false, dur="medium", density=10, boost=1.00, src="cpu", trigger="keydown", target="self", mode="fade", every=3, cols={{255,70,0,80},{255,0,80,0}}, bg=true},
   -- Statisch
-  {fx="static", alpha=1.00, start="auto", angle=0, speed=5, width=100, split=false, dur="medium", density=10, boost=1.00, trigger="keydown", target="self", mode="fade", every=3, cols={{0,150,255,100}}, keys={"q","e","r","f","g","1","2","3","4","5","tab","lshift","lctrl","space","escape"}},
+  {fx="static", alpha=1.00, start="auto", angle=0, speed=5, width=100, split=false, dur="medium", density=10, boost=1.00, src="cpu", trigger="keydown", target="self", mode="fade", every=3, cols={{0,150,255,100}}, keys={"q","e","r","f","g","1","2","3","4","5","tab","lshift","lctrl","space","escape"}},
   -- Atmen
-  {fx="breathing", alpha=0.45, start="auto", angle=0, speed=8, width=100, split=false, dur="medium", density=10, boost=1.00, trigger="keydown", target="self", mode="fade", every=3, cols={{180,240,255,100}}, keys={"q","e","r","f","g","1","2","3","4","5","tab","lshift","lctrl","space","escape"}},
+  {fx="breathing", alpha=0.45, start="auto", angle=0, speed=8, width=100, split=false, dur="medium", density=10, boost=1.00, src="cpu", trigger="keydown", target="self", mode="fade", every=3, cols={{180,240,255,100}}, keys={"q","e","r","f","g","1","2","3","4","5","tab","lshift","lctrl","space","escape"}},
   -- Welle
-  {fx="wave", alpha=1.00, start="auto", angle=0, speed=12, width=45, split=false, dur="medium", density=10, boost=1.00, trigger="keydown", target="self", mode="fade", every=3, cols={{255,0,20,100},{255,110,0,100},{255,0,60,100},{255,0,20,100}}, keys={"w","a","s","d","maus_rad","maus_logo"}},
+  {fx="wave", alpha=1.00, start="auto", angle=0, speed=12, width=45, split=false, dur="medium", density=10, boost=1.00, src="cpu", trigger="keydown", target="self", mode="fade", every=3, cols={{255,0,20,100},{255,110,0,100},{255,0,60,100},{255,0,20,100}}, keys={"w","a","s","d","maus_rad","maus_logo"}},
   -- Ereignis
-  {fx="event", alpha=0.40, start="onkeypress", angle=0, speed=5, width=100, split=false, dur="medium", density=10, boost=1.00, trigger="hold", target="self", mode="fade", every=3, cols={{255,255,255,100}}, keys={"w","a","s","d","maus_rad","maus_logo","q","e","r","f","g","1","2","3","4","5","tab","lshift","lctrl","space","escape"}},
+  {fx="event", alpha=0.40, start="onkeypress", angle=0, speed=5, width=100, split=false, dur="medium", density=10, boost=1.00, src="cpu", trigger="hold", target="self", mode="fade", every=3, cols={{255,255,255,100}}, keys={"w","a","s","d","maus_rad","maus_logo","q","e","r","f","g","1","2","3","4","5","tab","lshift","lctrl","space","escape"}},
   -- Ereignis
-  {fx="event", alpha=1.00, start="onselectedkeypress", angle=0, speed=5, width=100, split=false, dur="short", density=10, boost=1.00, trigger="keydown", target="self", mode="fade", every=3, cols={{255,255,255,100},{255,200,120,0}}, keys={"w","a","s","d","maus_rad","maus_logo","q","e","r","f","g","1","2","3","4","5","tab","lshift","lctrl","space","escape"}}
+  {fx="event", alpha=1.00, start="onselectedkeypress", angle=0, speed=5, width=100, split=false, dur="short", density=10, boost=1.00, src="cpu", trigger="keydown", target="self", mode="fade", every=3, cols={{255,255,255,100},{255,200,120,0}}, keys={"w","a","s","d","maus_rad","maus_logo","q","e","r","f","g","1","2","3","4","5","tab","lshift","lctrl","space","escape"}}
 }
 
--- ===== Mini-Engine fuer Chroma-Ebenen (static, breathing, spectrum, wave, colorwheel, reactive, ripple, starlight, audiometer, musicwave, event) =====
+-- ===== Mini-Engine fuer Chroma-Ebenen (static, breathing, spectrum, wave, colorwheel, reactive, ripple, starlight, audiometer, equalizer, musicwave, meter, event) =====
 local DAUER = { short = 0.6, medium = 1.2, long = 2.4 }
 local t, ids, pos, W, H = 0, nil, {}, 1, 1
 local state = {}                     -- pro Ebene: Reaktiv-Alter, Ringe, Sterne
@@ -261,6 +261,26 @@ local function layer_color(i, L, key, dt)
     if u >= 1 then return 0, 0, 0, 0 end
     if #L.cols >= 2 then return grad(L, u) end
     return c1[1], c1[2], c1[3], (c1[4] / 100) * (1 - u)
+  elseif fx == 'meter' then
+    local i = st.rank and st.rank[key]
+    if not i then return 0, 0, 0, 0 end
+    local n = #st.order
+    local fill = math.max(0, math.min(1, (st.val or 0) * n - i))
+    local r, g, b, al = grad(L, (i + 0.5) / n)
+    if al <= 0 then al = 1 end
+    return r, g, b, al * (0.12 + 0.88 * fill) -- schwacher Rahmen zeigt, wie lang die Anzeige ist
+  elseif fx == 'equalizer' then
+    local c = math.floor(pos[key][1] + 0.5)
+    local lvl = st.levels and st.levels[c] or 0
+    local pk = st.peaks and st.peaks[c] or 0
+    local h, step = 1 - y, 1 / H
+    if lvl > 0.02 and h <= lvl + step * 0.3 then
+      local r, g, b, al = grad(L, h)
+      if h > lvl - step * 0.9 then r, g, b = lerp(r, 255, 0.4), lerp(g, 255, 0.4), lerp(b, 255, 0.4) end -- oberste Taste des Balkens heller
+      return r, g, b, (al > 0 and al or 1)
+    end
+    if pk > 0.06 and math.abs(h - pk) < step * 0.6 then return 255, 255, 255, 0.9 end  -- Hoehenmarke
+    return 0, 0, 0, 0
   elseif fx == 'musicwave' then
     local d = st.mc and st.mc[key]
     if not d then return 0, 0, 0, 0 end
@@ -350,7 +370,35 @@ end
 
 local function advance(i, L, dt)
   local st = state[i]
-  if L.fx == 'musicwave' then
+  if L.fx == 'meter' then
+    -- Zustandsanzeige: die Tasten der Ebene (von links nach rechts) fuellen sich wie ein Balken
+    if not st.order then
+      local list = {}
+      for _, k in ipairs(ids) do if inlayer(L, k) then list[#list + 1] = k end end
+      table.sort(list, function(a, b)
+        if math.abs(pos[a][1] - pos[b][1]) > 0.01 then return pos[a][1] < pos[b][1] end
+        return pos[a][2] < pos[b][2]
+      end)
+      st.order, st.rank, st.val = list, {}, 0
+      for r, k in ipairs(list) do st.rank[k] = r - 1 end
+    end
+    local v = sys and ((L.src == 'volume') and sys.volume() or (L.src ~= 'volume' and sys.cpu())) or nil
+    if v then st.val = st.val + (v - st.val) * math.min(1, dt * 6); st.live = true end
+    st.t = (st.t or 0) + dt
+    if not st.live and st.t > 3 and not st.warned then
+      st.warned = true; print('Zustandsanzeige: ' .. ((L.src == 'volume') and 'Lautstaerke' or 'CPU-Last') .. ' nicht lesbar')
+    end
+  elseif L.fx == 'equalizer' then
+    -- Equalizer: jede Tastenspalte ist ein Frequenzband (links tief, rechts hoch); Balkenhoehe = Lautstaerke, Marke faellt langsam
+    st.levels, st.peaks = st.levels or {}, st.peaks or {}
+    local n = math.floor(W) + 1
+    for c = 0, n do
+      local v = (audio and audio.band) and audio.band(c / n) or 0
+      v = math.max(0, math.min(1, v * (L.boost or 1)))
+      st.levels[c] = v
+      st.peaks[c] = math.max((st.peaks[c] or 0) - dt * 0.45, v)
+    end
+  elseif L.fx == 'musicwave' then
     mw_advance(L, st, dt)
   elseif L.fx == 'reactive' then
     for k, a in pairs(st.age) do st.age[k] = a + dt end

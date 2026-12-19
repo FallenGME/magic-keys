@@ -3,12 +3,13 @@ use mlua::{Lua, LuaOptions, StdLib, Table};
 
 const ENGINE: &str = include_str!("../scripts/engine.lua.txt");
 
-pub const EFFECTS: [(&str, &str); 11] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
-    ("colorwheel", "Farbrad"), ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne"), ("audiometer", "Audio-Pegel"), ("musicwave", "Musik-Wellen"), ("event", "Ereignis")];
+pub const EFFECTS: [(&str, &str); 13] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
+    ("colorwheel", "Farbrad"), ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne"), ("audiometer", "Audio-Pegel"), ("equalizer", "Equalizer"), ("musicwave", "Musik-Wellen"), ("meter", "Zustandsanzeige"), ("event", "Ereignis")];
 
 /// Effekte, die sofort laufen oder erst per Tastendruck starten koennen (und dann optional nur einmal ablaufen).
 pub fn gated_fx(fx: &str) -> bool { matches!(fx, "static" | "breathing" | "spectrum" | "wave" | "colorwheel" | "starlight" | "audiometer") }
 
+pub const SOURCES: [(&str, &str); 2] = [("cpu", "CPU-Last"), ("volume", "Lautstärke")];
 pub const TRIGGERS: [(&str, &str); 6] = [("keydown", "Taste gedrückt"), ("keyup", "Taste losgelassen"), ("hold", "Taste gehalten"),
     ("toggle", "Taste schaltet an/aus"), ("interval", "Alle paar Sekunden"), ("start", "Beim Start")];
 pub const TARGETS: [(&str, &str); 4] = [("self", "Diese Taste"), ("near", "Tasten in der Nähe"), ("row", "Ganze Reihe"), ("all", "Alle Tasten")];
@@ -29,7 +30,9 @@ pub fn fx_desc(fx: &str) -> &'static str {
         "ripple" => "Von der gedrückten Taste läuft ein Ring nach außen.",
         "starlight" => "Zufällige Tasten funkeln kurz auf.",
         "audiometer" => "Zeigt die Lautstärke des PC-Tons als Balken.",
+        "equalizer" => "Balken wie ein Equalizer: Jede Spalte ist ein Tonbereich, die Höhe zeigt die Lautstärke.",
         "musicwave" => "Wellen zur Musik: Bässe große, Höhen feine schnelle Wellen.",
+        "meter" => "Die gewählten Tasten füllen sich wie ein Balken: CPU-Last oder Lautstärke.",
         "event" => "Eigene Regel: Wenn etwas passiert, leuchten bestimmte Tasten.",
         _ => "",
     }
@@ -45,7 +48,9 @@ pub fn fx_color_hint(fx: &str) -> &'static str {
         "reactive" | "ripple" | "event" => "Erste Farbe beim Drücken, letzte beim Ausklingen. „Durchsichtig“ blendet aus.",
         "starlight" => "Jeder Stern bekommt eine Mischung dieser Farben.",
         "audiometer" => "Von unten (leise) nach oben (laut).",
+        "equalizer" => "Von unten (niedrig) nach oben (hoch) im Balken.",
         "musicwave" => "Erste Farbe = Bässe, mittlere = Mitten, letzte = Höhen.",
+        "meter" => "Von links (wenig) nach rechts (viel) im Balken.",
         _ => "",
     }
 }
@@ -65,6 +70,7 @@ pub fn summary(l: &Layer) -> String {
     let when = match l.fx.as_str() {
         "event" => format!("{} → {}", name(&TRIGGERS, &l.trigger), name(&TARGETS, &l.target)),
         "reactive" | "ripple" => "bei Tastendruck".into(),
+        "meter" => name(&SOURCES, &l.src).into(),
         _ if gated_fx(&l.fx) && l.start != "auto" => "startet bei Tastendruck".into(),
         _ => String::new(),
     };
@@ -100,6 +106,7 @@ pub struct Layer {
     pub every: i32,        // Ereignis: Sekunden bei interval
     pub density: i32,
     pub boost: f64,
+    pub src: String,       // Zustandsanzeige: cpu | volume
     pub cols: Vec<[u8; 4]>, // r,g,b, Deckkraft 0..100 (0 = transparent)
     pub stops: Option<Vec<f64>>,
     pub keys: Option<Vec<String>>, // None = alle Tasten
@@ -120,11 +127,13 @@ impl Layer {
             "ripple" => vec![[255, 255, 255, 100], [0, 128, 255, 0]],
             "audiometer" => vec![[0, 40, 255, 100], [160, 0, 255, 100], [255, 255, 255, 100]],
             "musicwave" => vec![[255, 0, 110, 100], [150, 0, 255, 100], [0, 220, 255, 100]],
+            "equalizer" => vec![[0, 220, 255, 100], [150, 0, 255, 100], [255, 0, 110, 100]],
+            "meter" => vec![[0, 220, 90, 100], [255, 200, 0, 100], [255, 40, 40, 100]],
             _ => vec![[255, 255, 255, 100]],
         };
         Layer { fx: fx.into(), alpha: 100, start: if fx == "ripple" || fx == "event" { "onkeypress" } else { "auto" }.into(), angle: if fx == "musicwave" { 270 } else { 0 },
             speed: if fx == "ripple" || fx == "musicwave" { 20 } else { 5 }, width: if fx == "ripple" { 300 } else { 100 }, split: fx == "musicwave", dur: "medium".into(),
-            density: 10, boost: 1.0, cols, stops: None, keys: None, ci: 0, once: false, pause: 0, fit: false, center: None,
+            density: 10, boost: 1.0, src: "cpu".into(), cols, stops: None, keys: None, ci: 0, once: false, pause: 0, fit: false, center: None,
             trigger: "keydown".into(), target: "self".into(), mode: "fade".into(), every: 3 }
     }
 
@@ -141,7 +150,8 @@ impl Layer {
             "density" => self.fx == "starlight",
             "start" => self.fx == "ripple" || (self.fx == "event" && matches!(self.trigger.as_str(), "keydown" | "keyup" | "hold" | "toggle")),
             "event" => self.fx == "event",
-            "boost" => matches!(self.fx.as_str(), "audiometer" | "musicwave"),
+            "source" => self.fx == "meter",
+            "boost" => matches!(self.fx.as_str(), "audiometer" | "musicwave" | "equalizer"),
             _ => false,
         }
     }
@@ -151,8 +161,8 @@ fn lua_str(s: &str) -> String { format!("\"{}\"", s.replace('\\', "\\\\").replac
 
 fn layer_lua(l: &Layer) -> String {
     let cols: Vec<String> = l.cols.iter().map(|c| format!("{{{},{},{},{}}}", c[0], c[1], c[2], c[3])).collect();
-    let mut s = format!("{{fx={}, alpha={:.2}, start={}, angle={}, speed={}, width={}, split={}, dur={}, density={}, boost={:.2}, trigger={}, target={}, mode={}, every={}, cols={{{}}}",
-        lua_str(&l.fx), l.alpha as f64 / 100.0, lua_str(&l.start), l.angle, l.speed, l.width, l.split, lua_str(&l.dur), l.density, l.boost,
+    let mut s = format!("{{fx={}, alpha={:.2}, start={}, angle={}, speed={}, width={}, split={}, dur={}, density={}, boost={:.2}, src={}, trigger={}, target={}, mode={}, every={}, cols={{{}}}",
+        lua_str(&l.fx), l.alpha as f64 / 100.0, lua_str(&l.start), l.angle, l.speed, l.width, l.split, lua_str(&l.dur), l.density, l.boost, lua_str(&l.src),
         lua_str(&l.trigger), lua_str(&l.target), lua_str(&l.mode), l.every, cols.join(","));
     if l.once { s += ", once=true"; }
     if l.pause > 0 && l.fx == "wave" { s += &format!(", pause={}", l.pause); }
@@ -199,10 +209,19 @@ pub fn builtin_presets() -> Vec<(&'static str, &'static str, Vec<Layer>)> {
             l("event", &|x| { x.trigger = "keydown".into(); x.target = "near".into(); x.mode = "fade".into(); x.dur = "short".into(); x.alpha = 70; x.cols = vec![white]; }),
             l("event", &|x| { x.trigger = "hold".into(); x.target = "self".into(); x.mode = "fade".into(); x.dur = "short".into(); x.cols = vec![white]; }),
         ]),
-        ("18_musik_wellen.lua", "Musik-Wellen: Zur Musik laufen Wellen über Tastatur und Maus – Bässe große aus der Mitte, Höhen feine schnelle. Bei Stille bleibt es dunkel.", vec![
+        ("18_musik_wellen.lua", "Musik-Wellen: Equalizer-Balken springen mit der Musik (links tief, rechts hoch, weiße Höhenmarken), dazu laufen Wellen von unten nach oben – Bässe große, Höhen feine schnelle. Bei Stille bleibt es dunkel.", vec![
             l("static", &|x| x.cols = vec![[6, 0, 24, 100]]),
-            l("musicwave", &|_| {}),
+            l("equalizer", &|_| {}),
+            l("musicwave", &|x| { x.split = false; x.angle = 270; x.alpha = 55; x.cols = vec![[255, 0, 110, 100], [255, 120, 0, 100], [255, 255, 255, 100]]; }),
         ]),
+        ("19_system_anzeige.lua", "System-Anzeige: Die F-Tasten werden zu Balken – F1 bis F6 zeigen die CPU-Last (grün bis rot), F7 bis F12 die Lautstärke (blau bis weiß).", {
+            let ks = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            vec![
+                l("static", &|x| x.cols = vec![[6, 0, 24, 100]]),
+                l("meter", &|x| { x.keys = ks(&["f1", "f2", "f3", "f4", "f5", "f6"]); x.src = "cpu".into(); }),
+                l("meter", &|x| { x.keys = ks(&["f7", "f8", "f9", "f10", "f11", "f12"]); x.src = "volume".into(); x.cols = vec![[0, 90, 255, 100], [120, 80, 255, 100], [255, 255, 255, 100]]; }),
+            ]
+        }),
         ("17_gamer.lua", "Gamer: WASD glüht wie Lava, Spieltasten leuchten cyan, die Maus macht mit – jeder Druck und Klick blitzt auf und schickt eine Welle los.", {
             let ks = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
             let wasd = ["w", "a", "s", "d"];
@@ -265,6 +284,7 @@ pub fn parse(src: &str) -> Result<Vec<Layer>, String> {
         if let Some(s) = v.get::<Option<String>>("start").ok().flatten() { l.start = s; }
         if let Some(s) = v.get::<Option<String>>("dur").ok().flatten() { l.dur = s; }
         if let Some(s) = v.get::<Option<String>>("trigger").ok().flatten() { l.trigger = s; }
+        if let Some(s) = v.get::<Option<String>>("src").ok().flatten() { l.src = s; }
         if let Some(s) = v.get::<Option<String>>("target").ok().flatten() { l.target = s; }
         if let Some(s) = v.get::<Option<String>>("mode").ok().flatten() { l.mode = s; }
         l.every = num("every", 3.0) as i32;
@@ -325,7 +345,7 @@ mod tests {
     fn mitgelieferte_presets_sind_aktuell() {
         let files = [include_str!("../scripts/01_klick_welle.lua"), include_str!("../scripts/02_reaktiv.lua"),
                      include_str!("../scripts/03_regenbogen_welle.lua"), include_str!("../scripts/04_atmen.lua"),
-                     include_str!("../scripts/05_deutschland.lua"), include_str!("../scripts/18_musik_wellen.lua"), include_str!("../scripts/17_gamer.lua")];
+                     include_str!("../scripts/05_deutschland.lua"), include_str!("../scripts/18_musik_wellen.lua"), include_str!("../scripts/19_system_anzeige.lua"), include_str!("../scripts/17_gamer.lua")];
         for ((_, head, ls), src) in builtin_presets().iter().zip(files) {
             assert_eq!(src.replace("\r\n", "\n"), generate_named(head, ls).replace("\r\n", "\n"), "scripts neu erzeugen: presets_schreiben");
             assert_eq!(parse(src).unwrap().len(), ls.len());
@@ -381,6 +401,37 @@ mod tests {
         let mut max_lit = 0;
         for _ in 0..8 { sc.call("on_tick", 0.05).unwrap(); max_lit = max_lit.max(lit(&sc)); }
         assert!(max_lit >= 4, "Bass-Schlag soll eine Welle starten ({max_lit})");
+        // Equalizer: volle Baender = Balken bis oben, nur Bass = nur linke Spalten
+        let all = vec![1.0f32; 32];
+        sc.fake_audio(all);
+        for _ in 0..4 { sc.call("on_tick", 0.05).unwrap(); }
+        let io = sc.io.borrow();
+        let bright = |id: &str| io.frame[id].iter().any(|&v| v > 100);
+        assert!(bright("k0") && bright("k59"), "volle Baender sollen Balken in jeder Spalte zeigen");
+        assert!(bright("k5") && bright("k50"), "Balken reichen vom unteren bis zum oberen Rand");
+        drop(io);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Zustandsanzeige: der Balken fuellt sich von links nach rechts im Verhaeltnis zum Wert.
+    #[test]
+    fn zustandsanzeige_fuellt_balken() {
+        let keys: Vec<(String, f32, f32)> = (1..=8).map(|i| (format!("f{i}"), i as f32 - 0.5, 0.5)).collect();
+        let dir = std::env::temp_dir().join(format!("mk_meter_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut l = Layer::new("meter");
+        l.cols = vec![[255, 255, 255, 100]];
+        let p = dir.join("m.lua");
+        std::fs::write(&p, generate(&[l])).unwrap();
+        let sc = crate::script::Script::load(&p, &keys, (8., 1.), Default::default()).unwrap();
+        sc.call("on_start", ()).unwrap();
+        sc.fake_sys(Some(0.5), None);
+        for _ in 0..40 { sc.call("on_tick", 0.05).unwrap(); }
+        let lit: Vec<bool> = (1..=8).map(|i| sc.io.borrow().frame[&format!("f{i}")][0] > 150).collect();
+        assert_eq!(lit, [true, true, true, true, false, false, false, false], "50 % = vier von acht Tasten");
+        sc.fake_sys(Some(0.0), None);
+        for _ in 0..60 { sc.call("on_tick", 0.05).unwrap(); }
+        assert!(sc.io.borrow().frame.values().all(|c| c[0] < 60), "0 % = nur der schwache Rahmen");
         let _ = std::fs::remove_dir_all(dir);
     }
 

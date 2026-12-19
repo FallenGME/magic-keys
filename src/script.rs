@@ -23,6 +23,9 @@ pub struct Io {
     pub audio_ok: bool,
     pub audio_level: f32,
     pub audio_bands: Vec<f32>,
+    pub want_sys: bool,            // Skript hat sys.* benutzt -> Systemwerte lesen
+    pub sys_cpu: Option<f32>,
+    pub sys_vol: Option<f32>,
 }
 
 pub struct Script {
@@ -35,6 +38,8 @@ pub struct Script {
     audio: RefCell<Option<crate::audio::Audio>>,
     audio_failed: Cell<bool>,
     last_audio: Cell<Instant>,
+    sys: RefCell<Option<crate::sysmon::SysMon>>,
+    sys_fake: Cell<bool>,
 }
 
 fn num(v: &Value) -> Option<f64> {
@@ -141,6 +146,14 @@ impl Script {
             au.set("available", lua.create_function(move |_, ()| { let mut io = i.borrow_mut(); io.want_audio = true; Ok(io.audio_ok) }).map_err(e)?).map_err(e)?;
             g.set("audio", au).map_err(e)?;
 
+            // Systemwerte (0..1): CPU-Last und Lautstaerke des Standard-Ausgabegeraets; nil, solange nicht lesbar
+            let sy = lua.create_table().map_err(e)?;
+            let i = io.clone();
+            sy.set("cpu", lua.create_function(move |_, ()| { let mut io = i.borrow_mut(); io.want_sys = true; Ok(io.sys_cpu) }).map_err(e)?).map_err(e)?;
+            let i = io.clone();
+            sy.set("volume", lua.create_function(move |_, ()| { let mut io = i.borrow_mut(); io.want_sys = true; Ok(io.sys_vol) }).map_err(e)?).map_err(e)?;
+            g.set("sys", sy).map_err(e)?;
+
             let color = lua.create_table().map_err(e)?;
             color.set("hsv", lua.create_function(|_, (h, s, v): (f64, Option<f64>, Option<f64>)| {
                 let c = hsv(h, s.unwrap_or(1.0), v.unwrap_or(1.0)); Ok((c[0], c[1], c[2]))
@@ -160,18 +173,33 @@ impl Script {
         lua.load(&src).set_name(path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()).exec().map_err(e)?;
         let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         Ok(Script { lua, io, name, path: path.to_path_buf(), mtime: std::fs::metadata(path).and_then(|m| m.modified()).ok(), deadline,
-            audio: RefCell::new(None), audio_failed: Cell::new(false), last_audio: Cell::new(Instant::now()) })
+            audio: RefCell::new(None), audio_failed: Cell::new(false), last_audio: Cell::new(Instant::now()), sys: RefCell::new(None), sys_fake: Cell::new(false) })
     }
 
     /// Ruft eine globale Lua-Funktion auf (fehlt sie, passiert nichts). Fehler = Skript wird vom Aufrufer gestoppt.
     pub fn call<A: mlua::IntoLuaMulti>(&self, name: &str, args: A) -> Result<(), String> {
-        if name == "on_tick" { self.update_audio(); }
+        if name == "on_tick" { self.update_audio(); self.update_sys(); }
         let f: Option<Function> = self.lua.globals().get(name).ok();
         if let Some(f) = f {
             self.deadline.set(Instant::now() + CALLBACK_LIMIT);
             f.call::<()>(args).map_err(|e| format!("{name}: {e}"))?;
         }
         Ok(())
+    }
+
+    fn update_sys(&self) {
+        if !self.io.borrow().want_sys || self.sys_fake.get() { return; }
+        let mut s = self.sys.borrow_mut();
+        if s.is_none() { *s = Some(crate::sysmon::SysMon::start()); }
+        if let Some(m) = s.as_ref() { let mut io = self.io.borrow_mut(); io.sys_cpu = m.cpu(); io.sys_vol = m.volume(); }
+    }
+
+    /// Nur fuer Tests: feste Systemwerte statt echter Messung.
+    #[cfg(test)]
+    pub fn fake_sys(&self, cpu: Option<f32>, vol: Option<f32>) {
+        self.sys_fake.set(true);
+        let mut io = self.io.borrow_mut();
+        io.want_sys = true; io.sys_cpu = cpu; io.sys_vol = vol;
     }
 
     fn update_audio(&self) {

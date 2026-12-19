@@ -30,6 +30,9 @@ fn table() -> Vec<(i32, String)> {
     t
 }
 
+/// Ist die Taste (Windows-Tastencode) gerade gedrueckt? Gilt fuer alle Tastaturen und Maeuse gemeinsam.
+pub fn down(vk: i32) -> bool { (unsafe { GetAsyncKeyState(vk) }) as u16 & 0x8000 != 0 }
+
 /// Windows-Tastencode zu einer Layout-Id (None = Taste nicht erkennbar, z. B. Fn).
 pub fn vk_of(id: &str) -> Option<u32> { table().into_iter().find(|(_, n)| n == id).map(|(vk, _)| vk as u32) }
 
@@ -56,3 +59,4 @@ impl Poller {
 }
 
 impl Drop for Poller { fn drop(&mut self) { self.stop.store(true, Relaxed); } }
+

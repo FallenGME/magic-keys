@@ -30,7 +30,7 @@ impl St {
 pub struct TestRes { pub id: &'static str, pub name: &'static str, pub st: St, pub found: String, pub next: String }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Dev { Kb, Mouse, G15 }
+pub enum Dev { Kb, Mouse, G15, Gen }
 
 pub struct KeyTest { multi: bool, poller: keys::Poller, down: HashSet<String>, seen_down: HashSet<String>, seen_up: HashSet<String>, targets: Vec<&'static str>, idx: usize, max_simul: usize, others: usize, last: Instant }
 pub enum Manual { Keys(KeyTest), Rgb { step: usize, ok: Vec<bool> }, Bright { step: usize, g15_old: Option<u8> } }
@@ -69,14 +69,16 @@ impl Studio {
         if self.dbg.log.len() > 400 { self.dbg.log.drain(..100); }
     }
 
-    fn dbg_target(&self) -> Dev { match self.page { 2 => Dev::Mouse, 3 => Dev::G15, _ => Dev::Kb } }
+    fn dbg_target(&self) -> Dev { match self.page { 2 => Dev::Mouse, 3 => Dev::G15, 4 => Dev::Gen, _ => Dev::Kb } }
+    /// Maus (gesteuert oder ohne Lichtsteuerung): keine Tastatur-Tasten.
+    fn is_mouse(&self, d: Dev) -> bool { d == Dev::Mouse || (d == Dev::Gen && self.gen_cur().is_some_and(|g| g.kind == crate::generic::GKind::Mouse)) }
     fn dev_name(&self, d: Dev) -> Option<String> {
-        match d { Dev::Kb => self.kb.as_ref().map(|k| k.name.clone()), Dev::Mouse => self.mouse.as_ref().map(|k| k.name.clone()), Dev::G15 => self.g15.as_ref().map(|g| g.name.to_string()) }
+        match d { Dev::Kb => self.kb.as_ref().map(|k| k.name.clone()), Dev::Mouse => self.mouse.as_ref().map(|k| k.name.clone()), Dev::G15 => self.g15.as_ref().map(|g| g.name.to_string()), Dev::Gen => self.gen_cur().map(|g| g.name.clone()) }
     }
     fn dev_caps(&self, d: Dev) -> Vec<(&'static str, &'static str, &'static str)> {
-        match d { Dev::Kb => self.kb.as_ref().map(|k| k.proto.caps(k.status)), Dev::Mouse => self.mouse.as_ref().map(|k| k.proto.caps(k.status)), Dev::G15 => self.g15.as_ref().map(|g| g.caps()) }.unwrap_or_default()
+        match d { Dev::Kb => self.kb.as_ref().map(|k| k.proto.caps(k.status)), Dev::Mouse => self.mouse.as_ref().map(|k| k.proto.caps(k.status)), Dev::G15 => self.g15.as_ref().map(|g| g.caps()), Dev::Gen => self.gen_cur().map(|g| Self::gen_caps(g, self.gen_model(g).is_some())) }.unwrap_or_default()
     }
-    fn has_rgb(&self, d: Dev) -> bool { d != Dev::G15 }
+    fn has_rgb(&self, d: Dev) -> bool { d != Dev::G15 && d != Dev::Gen }
 
     /// Geraeteinformationen aus der Windows-Geraeteliste (es wird dabei nichts an das Geraet gesendet).
     fn dbg_info(&mut self, d: Dev) {
@@ -84,11 +86,12 @@ impl Studio {
             Dev::Kb => self.kb.as_ref().map(|k| (k.key, format!("{:?}", k.proto), k.wireless, k.status)),
             Dev::Mouse => self.mouse.as_ref().map(|k| (k.key, format!("{:?}", k.proto), false, k.status)),
             Dev::G15 => self.g15.as_ref().map(|g| ((0x046D, g.pid), "G15".to_string(), false, "Noch nicht getestet")),
+            Dev::Gen => self.gen_cur().map(|g| (g.key, "Gen".to_string(), false, "Ohne Lichtsteuerung")),
         }.unwrap_or(((0, 0), String::new(), false, ""));
         let proto_name = match proto.as_str() {
             "Razer" => "Razer Chroma (90-Byte-Feature-Reports, Quelle OpenRazer)", "Sino" => "Sinowealth Report 6 (RAM-Direktmodus)",
             "Mouse" => "ROCCAT Direktmodus (nur Schreiben)", "Logitech" => "Logitech G810-Protokoll (Reports 0x11/0x12, nur Schreiben)",
-            "LogiTkl" => "Logitech HID++ 2.0 (Per-Key 0x8081)", "G15" => "Logitech G15 Feature-Report 0x02", _ => "Nicht verfügbar" };
+            "LogiTkl" => "Logitech HID++ 2.0 (Per-Key 0x8081)", "G15" => "Logitech G15 Feature-Report 0x02", "Gen" => "Kein Lichtprotokoll bekannt (nur Windows-Eingabe, es wird nichts gesendet)", _ => "Nicht verfügbar" };
         let na = || "Nicht verfügbar".to_string();
         let mut info = vec![("Modell".to_string(), self.dev_name(d).unwrap_or_else(na))];
         let mut ifs = vec![];
@@ -125,6 +128,14 @@ impl Studio {
             Dev::Kb => self.kb.as_ref().map(|k| k.diag()),
             Dev::Mouse => self.mouse.as_ref().map(|k| k.diag()),
             Dev::G15 => self.g15.as_mut().map(|g| { let (tx, rx) = std::sync::mpsc::channel(); let _ = tx.send(g.diag()); rx }),
+            Dev::Gen => {
+                if full {
+                    self.res("comm", "Kommunikation testen", St::Unsupported, "Kein Lichtprotokoll bekannt – an das Gerät wird nichts gesendet", "");
+                    self.res("fw", "Firmwareinformationen abfragen", St::Unsupported, "Ohne bekanntes Protokoll nicht abfragbar", "");
+                }
+                self.dbg.fw_note = "Ohne bekanntes Protokoll liest Magic Keys keine Firmware aus.".into();
+                None
+            }
         };
         if let Some(rx) = rx { self.dbg.pending = Some((rx, Instant::now(), full)); self.dlog(Cat::Kommunikation, "Diagnose-Abfrage an das Gerät gesendet"); }
     }
@@ -158,7 +169,7 @@ impl Studio {
         };
         self.dbg.dev = Some(d);
         self.res("detect", "Gerät erkennen", St::Passed, name.clone(), "");
-        let dead = match d { Dev::Kb => self.kb.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)), Dev::Mouse => self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)), Dev::G15 => self.g15.as_ref().is_some_and(|g| g.dead) };
+        let dead = match d { Dev::Kb => self.kb.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)), Dev::Mouse => self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)), Dev::G15 => self.g15.as_ref().is_some_and(|g| g.dead), Dev::Gen => false };
         if dead { self.res("link", "Verbindung überprüfen", St::Failed, "Letztes Senden ist fehlgeschlagen", "USB-Kabel prüfen, dann „Scannen“"); }
         else { self.res("link", "Verbindung überprüfen", St::Passed, "Gerät geöffnet, letztes Senden erfolgreich", ""); }
         self.dbg_info(d);
@@ -173,11 +184,12 @@ impl Studio {
         self.res("fw", "Firmwareinformationen abfragen", St::Running, "Warte auf Antwort …", "");
         self.res("comm", "Kommunikation testen", St::Running, "Warte auf Antwort …", "");
         self.dbg_request(d, true);
-        if d == Dev::Mouse { self.res("keys", "Tastensignale", St::Unsupported, "Maus: keine Tastatur-Tasten", ""); }
+        if self.is_mouse(d) { self.res("keys", "Tastensignale", St::Unsupported, "Maus: keine Tastatur-Tasten", ""); }
         else if d == Dev::G15 { self.res("keys", "Tastensignale", St::Manual, "Halbautomatischer Test", "„Tastentest“ starten (Tasten laufen über die normale Windows-Eingabe)"); }
         else { self.res("keys", "Tastensignale", St::Manual, "Halbautomatischer Test", "„Tastentest“ und „Mehrtasten-Test“ starten"); }
         if self.has_rgb(d) { self.res("rgb", "RGB-Kommunikation", St::Manual, "Testfarben werden erst nach Klick gesendet", "„RGB-Test“ starten und Farben bestätigen"); }
         else { self.res("rgb", "RGB-Kommunikation", St::Unsupported, "Gerät hat keine RGB-LEDs", ""); }
+        if d == Dev::Gen { self.res("bright", "LED-Helligkeit", St::Unsupported, "Ohne Lichtsteuerung", ""); return; }
         self.res("bright", "LED-Helligkeit", St::Manual, if d == Dev::G15 { "Hardware-Stufen" } else { "Software-Helligkeit (keine Geräte-Einstellung)" }, "„Helligkeitstest“ starten");
     }
 
@@ -358,7 +370,7 @@ impl Studio {
     fn functions(&self, d: Dev) -> Vec<(String, String, String)> {
         let mut v: Vec<(String, String, String)> = self.dev_caps(d).into_iter().map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string())).collect();
         let r = |id: &str| self.dbg.results.iter().find(|x| x.id == id);
-        if d != Dev::Mouse {
+        if !self.is_mouse(d) {
             v.insert(0, ("Tastenerkennung".into(), r("keys").map_or("Noch nicht getestet".into(), |x| x.st.label().to_string()), "über die normale Windows-Eingabe".into()));
         }
         v.push(("Firmwareinformationen".into(), if self.dbg.fw.is_empty() { "Nicht verfügbar".into() } else if self.dbg.fw.len() > 1 { "Verfügbar".into() } else { "Teilweise verfügbar".into() },
@@ -506,15 +518,15 @@ impl Studio {
                 .child(div().w(sp(180.)).flex_none().child(f)).child(div().w(sp(140.)).flex_none().text_color(rgb(col)).child(st)).child(div().flex_1().min_w_0().text_color(rgb(MUTED)).child(note)));
         }
 
-        let kb_dev = d != Dev::Mouse;
+        let kb_dev = !self.is_mouse(d);
         let tests = self.dbg_card("Signal- und manuelle Tests", "Jeder Test hat eine Anleitung und lässt sich überspringen. Testfarben ersetzen kurz die aktuelle Beleuchtung.")
             .child(div().flex().flex_wrap().gap_2()
                 .when(kb_dev, |r| r
                     .child(self.btn("dbgkeys", "Tastentest", false).on_click(cx.listener(|t, _, _, cx| { t.dbg_start_keys(false); cx.notify(); })))
                     .child(self.btn("dbgmulti", "Mehrtasten-Test", false).on_click(cx.listener(|t, _, _, cx| { t.dbg_start_keys(true); cx.notify(); }))))
                 .when(self.has_rgb(d), |r| r.child(self.btn("dbgrgb", "RGB-Test", false).on_click(cx.listener(|t, _, _, cx| { t.dbg_start_rgb(); cx.notify(); }))))
-                .child(self.btn("dbgbright", "Helligkeitstest", false).on_click(cx.listener(|t, _, _, cx| { t.dbg_start_bright(); cx.notify(); }))))
-            .when(!self.has_rgb(d), |c| c.child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("RGB-Test: nicht verfügbar – das Gerät hat keine RGB-LEDs.")))
+                .when(d != Dev::Gen, |r| r.child(self.btn("dbgbright", "Helligkeitstest", false).on_click(cx.listener(|t, _, _, cx| { t.dbg_start_bright(); cx.notify(); })))))
+            .when(!self.has_rgb(d), |c| c.child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(if d == Dev::Gen { "RGB- und Helligkeitstest: nicht verfügbar – das Lichtprotokoll dieses Geräts ist nicht bekannt." } else { "RGB-Test: nicht verfügbar – das Gerät hat keine RGB-LEDs." })))
             .children(self.dbg_manual_panel(cx));
 
         let mut results = self.dbg_card("Testergebnisse", if self.dbg.results.is_empty() { "Noch keine Tests gelaufen – „Run Full Diagnostic“ starten." } else { "" });

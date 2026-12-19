@@ -158,7 +158,7 @@ impl Studio {
                 .child(div().flex().items_center().gap_2()
                     .child(self.btn("kpause", if self.paused { "Umbelegung pausiert" } else { "Umbelegung pausieren" }, self.paused)
                         .on_click(cx.listener(|t, _, _, cx| { t.paused = !t.paused; input::set_paused(t.paused); cx.notify(); })))
-                    .child(self.btn("kcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.kmodal = false; t.kmode = KMode::None; t.fid = None; cx.notify(); })))))
+                    .child(self.btn("kcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.kmodal = false; t.kmode = KMode::None; t.fid = None; if t.page == 4 { t.sect = 0; } cx.notify(); })))))
             .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Taste im Diagramm wählen, dann Aktion festlegen. Umbelegungen und Makros gelten global, solange Magic Keys läuft, und werden im aktiven Profil gespeichert. Spiele mit Anti-Cheat können eingespeiste Tasten blockieren – das wird nicht umgangen."))
             .child(match &model {
                 // Geraetemodell oben ueber die volle Breite, Bedienung darunter
@@ -169,7 +169,7 @@ impl Studio {
                     .child(div().p_2().rounded_lg().bg(rgb(BG)).border_1().border_color(rgb(LINE)).child(self.key_diagram(cx)))
                     .child(right),
             })
-            .child(div().flex().justify_end().child(self.btn("kdone", "Schließen", true).on_click(cx.listener(|t, _, _, cx| { t.kmodal = false; t.kmode = KMode::None; t.fid = None; cx.notify(); }))));
+            .child(div().flex().justify_end().child(self.btn("kdone", "Schließen", true).on_click(cx.listener(|t, _, _, cx| { t.kmodal = false; t.kmode = KMode::None; t.fid = None; if t.page == 4 { t.sect = 0; } cx.notify(); }))));
         self.host(panel)
     }
 }

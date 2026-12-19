@@ -146,7 +146,7 @@ fn probe_tid(dev: &HidDevice, proto: Proto) -> Result<(u8, bool, String, u8), St
 
 /// Listet alle HID-Interfaces auf und prueft vorsichtig, welche ein unterstuetztes Protokoll sprechen.
 /// Gesendet wird nur eine harmlose Abfrage - und nur an Sinowealth-/Razer-Geraete.
-pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
+pub fn scan() -> (Vec<Candidate>, Vec<crate::generic::GDev>, String) {
     let mut rep = String::from("== HID-Scan ==\n");
     let mut cands = Vec::new();
     let api = match HidApi::new() {
@@ -154,6 +154,7 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
         Err(e) => return (cands, vec![], format!("HID-Fehler: {e}")),
     };
     let mut kbs: Vec<((u16, u16), String)> = Vec::new();
+    let mut mice: Vec<((u16, u16), String, CString)> = Vec::new();
     let is_kb: Vec<(u16, u16)> = api.device_list().filter(|d| d.usage_page() == 1 && d.usage() == 6).map(|d| (d.vendor_id(), d.product_id())).collect();
     let mut logi: Vec<(u16, u16, CString)> = Vec::new(); // (pid, usage, path) der Logitech-Steuerschnittstellen
     for d in api.device_list() {
@@ -176,9 +177,14 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
             }
             continue;
         }
-        if d.usage_page() == 1 && d.usage() == 6 && !kbs.iter().any(|k| k.0 == (vid, pid)) {
-            kbs.push(((vid, pid), format!("{} {} ({:04x}:{:04x})", d.manufacturer_string().unwrap_or(""), d.product_string().unwrap_or("Tastatur"), vid, pid)));
-        }
+        let nice = |fallback: &str| {
+            let n = format!("{} {}", d.manufacturer_string().unwrap_or("").trim(), d.product_string().unwrap_or("").trim()).trim().to_string();
+            // viele Geraete melden den Hersteller schon im Produktnamen
+            let n = match (d.manufacturer_string(), d.product_string()) { (Some(m), Some(p)) if !m.is_empty() && p.starts_with(m) => p.trim().to_string(), _ => n };
+            if n.is_empty() { format!("{fallback} {:04X}:{:04X}", vid, pid) } else { n }
+        };
+        if d.usage_page() == 1 && d.usage() == 6 && !kbs.iter().any(|k| k.0 == (vid, pid)) { kbs.push(((vid, pid), nice("Tastatur"))); }
+        if d.usage_page() == 1 && d.usage() == 2 && !mice.iter().any(|k| k.0 == (vid, pid)) { mice.push(((vid, pid), nice("Maus"), d.path().to_owned())); }
         let path = d.path().to_string_lossy().to_string();
         let _ = writeln!(rep, "{:04x}:{:04x} if={} usage={:04x}/{:04x} {} {}\n    {}", vid, pid, d.interface_number(),
             d.usage_page(), d.usage(), d.manufacturer_string().unwrap_or(""), d.product_string().unwrap_or(""), path);
@@ -225,7 +231,9 @@ pub fn scan() -> (Vec<Candidate>, Vec<String>, String) {
     cands.sort_by_key(|c| std::cmp::Reverse((c.model.is_some(), c.strict)));
     let mut seen = Vec::new();
     cands.retain(|c| { let new = !seen.contains(&c.key); seen.push(c.key); new });
-    let others = kbs.into_iter().filter(|k| !cands.iter().any(|c| c.key == k.0)).map(|k| k.1).collect();
+    let skip: Vec<(u16, u16)> = cands.iter().map(|c| c.key).collect();
+    let others = crate::generic::collect(&api, &kbs, &mice, &skip);
+    for o in &others { let _ = writeln!(rep, "Ohne Lichtsteuerung: {} ({:04x}:{:04x}) {:?}{}", o.name, o.key.0, o.key.1, o.kind, if o.kind == crate::generic::GKind::Mouse { format!(", {} Tasten, Rad {}", o.buttons, o.wheel) } else { String::new() }); }
     (cands, others, rep)
 }
 

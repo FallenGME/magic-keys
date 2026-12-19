@@ -140,8 +140,9 @@ impl Studio {
             grid = grid.child(tile("tkb", k.name.clone(), format!("{} · {}", k.status, layout::kind_name(layout::kind())), self.keyboard_preview(8.), 1, cx));
         }
         if let Some(m) = &self.mouse {
-            let z = |c: Rgb| div().size(sp(46.)).rounded_full().bg(fill(c)).border_2().border_color(rgb(LINE));
-            let art = div().flex().gap_4().child(z(self.mcolors[0])).child(z(self.mcolors[1]));
+            let cols = self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse);
+            let z = |c: Rgb| div().size_full().rounded_full().bg(fill(c)).into_any_element();
+            let art = self.mouse_model(0.75, 5, false, Some(z(cols[0])), Some(z(cols[1])));
             grid = grid.child(tile("tmouse", m.name.clone(), format!("{} · Mausrad und Logo", m.status), art, 2, cx));
         }
         if let Some(g) = &self.g15 {
@@ -152,16 +153,19 @@ impl Studio {
             let art = div().flex().flex_col().items_center().gap_3().child(div().w(sp(180.)).h(sp(56.)).rounded_md().bg(rgb(lvl)).border_1().border_color(rgb(LINE))).child(ms);
             grid = grid.child(tile("tg15", g.name.to_string(), format!("Noch nicht getestet · Beleuchtung {}", g15::LEVELS[g.state[0].min(2) as usize]), art, 3, cx));
         }
-        if self.kb.is_none() && self.mouse.is_none() && self.g15.is_none() {
+        if self.kb.is_none() && self.mouse.is_none() && self.g15.is_none() && self.others.is_empty() {
             grid = grid.child(div().w(sp(520.)).p_5().flex().flex_col().gap_3().rounded_lg().border_1().border_color(rgb(LINE)).bg(rgb(PANEL))
                 .child(div().text_size(sp(15.)).font_weight(FontWeight::SEMIBOLD).child("Kein Gerät verbunden"))
                 .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Tastatur oder Maus per USB anschließen, dann „Scannen“ klicken. Neue Geräte werden auch automatisch erkannt. Läuft Razer Synapse, Logitech G HUB oder iCUE, kann es das Gerät blockieren."))
                 .child(self.btn("hscan", "Scannen", true).on_click(cx.listener(|t, _, _, cx| { t.connect(); cx.notify(); }))));
         }
-        for o in &self.others {
-            grid = grid.child(div().w(sp(248.)).h(sp(120.)).p_4().flex().flex_col().gap_1().rounded_lg().border_1().border_color(rgb(LINE)).bg(rgb(PANEL))
-                .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(o.clone()))
-                .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("Nicht unterstützt")));
+        for (i, o) in self.others.iter().enumerate() {
+            let (art, sub) = self.gen_tile_art(o);
+            grid = grid.child(div().id(("tgen", i)).w(sp(248.)).h(sp(248.)).p_4().flex().flex_col().gap_2().rounded_lg().border_1().border_color(rgb(LINE)).bg(rgb(PANEL)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))
+                .child(div().text_size(sp(13.)).font_weight(FontWeight::SEMIBOLD).child(o.name.to_uppercase()))
+                .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(sub))
+                .child(div().flex_1().flex().items_center().justify_center().child(art))
+                .on_click(cx.listener(move |t, _, _, cx| { t.gen_open(i); cx.notify(); })));
         }
         div().flex_1().min_w_0().flex().child(side)
             .child(div().flex_1().min_w_0().flex().flex_col().gap_4().p_5()
@@ -180,7 +184,8 @@ impl Studio {
         // Geraete-Tabs
         let mut tabs = div().flex().items_end().h(sp(52.)).px_5().gap_1().border_b_1().border_color(rgb(LINE));
         let g15 = self.page == 3 && self.g15.is_some(); // G15: eigene, schlichte Seite (kein RGB)
-        let mut devs: Vec<(&'static str, String, u8, bool)> = [(self.kb.as_ref(), "dtab_kb", 1u8, !mouse && !g15), (self.mouse.as_ref(), "dtab_ms", 2u8, mouse)].into_iter()
+        let gen = self.page == 4 && self.gsel < self.others.len(); // Geraet ohne Lichtsteuerung
+        let mut devs: Vec<(&'static str, String, u8, bool)> = [(self.kb.as_ref(), "dtab_kb", 1u8, !mouse && !g15 && !gen), (self.mouse.as_ref(), "dtab_ms", 2u8, mouse && !gen)].into_iter()
             .filter_map(|(d, i, p, o)| d.map(|k| (i, k.name.clone(), p, o))).collect();
         if let Some(g) = &self.g15 { devs.push(("dtab_g15", g.name.to_string(), 3, g15)); }
         for (sid, name, pg, on) in devs {
@@ -188,6 +193,26 @@ impl Studio {
                 .child(div().pb_2().text_size(sp(13.)).text_color(rgb(if on { 0xffffff } else { MUTED })).child(name))
                 .child(div().h(sp(2.)).bg(rgb(if on { 0xffffff } else { BG })))
                 .on_click(cx.listener(move |t, _, _, cx| { t.page = pg; t.sect = 0; cx.notify(); })));
+        }
+        for (i, o) in self.others.iter().enumerate() {
+            let on = gen && self.gsel == i;
+            tabs = tabs.child(div().id(("dtab_gen", i)).px_4().h_full().flex().flex_col().justify_end().cursor_pointer()
+                .child(div().pb_2().text_size(sp(13.)).text_color(rgb(if on { 0xffffff } else { MUTED })).child(o.name.clone()))
+                .child(div().h(sp(2.)).bg(rgb(if on { 0xffffff } else { BG })))
+                .on_click(cx.listener(move |t, _, _, cx| { t.gen_open(i); cx.notify(); })));
+        }
+        if gen {
+            let d = &self.others[self.gsel];
+            let has_model = d.kind == crate::generic::GKind::Kb && self.gen_model(d).is_some();
+            let cur = if self.sect == 4 && has_model { 4 } else if self.sect == 6 { 6 } else { 0 };
+            let menu = div().flex().flex_col().gap_1().w(sp(230.)).flex_none().pt_6().pl_5()
+                .child(div().text_size(sp(24.)).mb_4().child(d.name.clone()))
+                .child(self.sect_item("s_gmod", "Modell", cur == 0).on_click(cx.listener(|t, _, _, cx| { t.sect = 0; cx.notify(); })))
+                .when(has_model, |m| m.child(self.sect_item("s_gkeys", "Tasten & Makros", cur == 4).on_click(cx.listener(|t, _, _, cx| { t.sect = 4; cx.notify(); }))))
+                .child(self.sect_item("s_dbg", "Debug", cur == 6).on_click(cx.listener(|t, _, _, cx| { t.sect = 6; t.dbg_open(); cx.notify(); })));
+            let body = match cur { 4 => self.keys_panel(cx), 6 => self.debug_page(cx), _ => self.gen_body(cx) };
+            return div().flex_1().min_w_0().min_h_0().flex().flex_col().child(tabs)
+                .child(div().flex_1().min_w_0().min_h_0().flex().child(menu).child(div().id("pagebody").flex_1().min_w_0().min_h_0().p_5().overflow_y_scroll().child(body)));
         }
         let title = if g15 { self.g15.as_ref().map(|g| g.name.to_string()) } else if mouse { self.mouse.as_ref().map(|m| m.name.clone()) } else { self.kb.as_ref().map(|k| k.name.clone()) }.unwrap_or_default();
         let cur = if g15 { if self.sect == 6 { 6 } else { 0 } } else { self.active_sect() };

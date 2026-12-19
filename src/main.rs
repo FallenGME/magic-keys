@@ -1,6 +1,7 @@
 //! RGB Studio - Per-Key-RGB fuer ISY IGK-6500, Razer Ornata V2 und ROCCAT Kone Pro Air (GPUI).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod anim;
+mod generic;
 mod audio;
 mod editor;
 mod appwatch;
@@ -161,7 +162,14 @@ struct Studio {
     dbg: debug::Dbg, // Debug-Tab: Diagnose, Tests, Konsole
     g15: Option<g15::G15>, // Logitech G15/G11: kein RGB, nur Beleuchtungsstufen und M-LEDs
     cands: Vec<Candidate>,
-    others: Vec<String>,
+    others: Vec<generic::GDev>,          // Tastaturen/Maeuse ohne Lichtsteuerung
+    gsel: usize,                         // gewaehltes Geraet davon (Seite 4)
+    gscan: Option<generic::GScan>,       // Einscan-Assistent laeuft
+    gpoll: Option<keys::Poller>,         // Live-Tasten fuer das Modell (nur solange sichtbar)
+    gdown: std::collections::HashSet<String>,
+    gmouse: [bool; 5],
+    gmodels: HashMap<String, generic::GModel>,
+    gswap: bool,                         // self.layout zeigt gerade ein eingescanntes Modell
     layout: layout::Layout,
     proto: Proto,
     map: HashMap<&'static str, usize>, // Taste -> LED-Slot
@@ -237,7 +245,7 @@ struct Studio {
 
 impl Studio {
     fn new(cx: &mut Context<Self>) -> Self {
-        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, dbg: Default::default(), cands: vec![], others: vec![], layout: layout::build(Proto::Sino),
+        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, dbg: Default::default(), cands: vec![], others: vec![], gsel: 0, gscan: None, gpoll: None, gdown: Default::default(), gmouse: [false; 5], gmodels: generic::load_models(), gswap: false, layout: layout::build(Proto::Sino),
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
@@ -285,6 +293,12 @@ impl Studio {
         if std::env::args().any(|a| a == "profiles") { s.pmodal = true; s.apps = appwatch::running(); }
         if std::env::args().any(|a| a == "keysedit") { s.kmodal = true; }
         if std::env::args().any(|a| a == "effects") { s.emodal = true; }
+        if std::env::args().any(|a| a == "genfake") { // Debug: Geraete ohne Lichtsteuerung vortaeuschen (sendet nichts)
+            s.others.push(generic::GDev { key: (0x1234, 0x0001), name: "Beispiel Tastatur".into(), kind: generic::GKind::Kb, buttons: 0, wheel: false });
+            s.others.push(generic::GDev { key: (0x1234, 0x0002), name: "Beispiel Maus".into(), kind: generic::GKind::Mouse, buttons: 7, wheel: true });
+            if std::env::args().any(|a| a == "genmodel") { s.gmodels.insert("1234:0001".into(), generic::GModel { numpad: false, frow: true, arrows: true, iso: true }); } // nur im Speicher
+        }
+        if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("gen=").and_then(|v| v.parse::<usize>().ok())) { if n < s.others.len() { s.gen_open(n); } } // Debug: Geraet ohne Lichtsteuerung
         if std::env::args().any(|a| a == "apick") { s.apick = 1; } // Debug: Effekt-Auswahl im Editor
         if std::env::args().any(|a| a == "picker") { s.cmodal = true; }
         if std::env::args().any(|a| a == "autoscan") { s.page = 1; s.modal = true; s.auto = Some((0, Instant::now() + Duration::from_secs(600))); }
@@ -338,19 +352,20 @@ impl Studio {
         self.kb = None;
         self.mouse = None;
         self.g15 = None;
+        if self.gswap { self.layout = layout::build(self.proto); self.gswap = false; }
         let (cands, others, mut rep) = kb::scan();
         let (g15, grep) = g15::find();
         rep.push_str(&grep);
         let _ = std::fs::write(data_path("scan.txt"), &rep);
         // eine G15 hat kein RGB: sie laeuft neben der Tastatur als eigenes Geraet und taucht nicht als "nicht unterstuetzt" auf
-        let others: Vec<String> = others.into_iter().filter(|o| g15.is_none() || !o.contains("(046d:c22")).collect();
+        let others: Vec<generic::GDev> = others.into_iter().filter(|o| g15.is_none() || !(o.key.0 == 0x046D && (o.key.1 & 0xFFF0) == 0xC220)).collect();
         let best = |mouse: bool| cands.iter().filter(|c| c.model.is_some() && (c.proto == Proto::Mouse) == mouse)
             .max_by_key(|c| (c.strict, c.known, c.key.1 == 0x2C92)).map(Kb::open); // Kabel vor Dongle
         let mut msg = vec![];
         match best(false) {
             Some(Ok(k)) => { msg.push(format!("{} verbunden", k.name)); if k.proto != self.proto { self.set_proto(k.proto); } self.kb = Some(k); }
             Some(Err(e)) => msg.push(format!("Tastatur-Fehler: {e}")),
-            None => msg.push(if others.is_empty() { "keine Tastatur gefunden".into() } else { "Tastatur erkannt, aber nicht unterstützt".into() }),
+            None => msg.push(if others.iter().any(|o| o.kind == generic::GKind::Kb) { "Tastatur ohne Lichtsteuerung erkannt – Modell unter Home".into() } else { "keine Tastatur gefunden".into() }),
         }
         match best(true) { Some(Ok(k)) => { msg.push(format!("{} verbunden", k.name)); self.mouse = Some(k); } Some(Err(e)) => msg.push(format!("Maus-Fehler: {e}")), None => {} }
         if let Some(g) = g15 {
@@ -365,8 +380,10 @@ impl Studio {
         for c in &cands { let l = format!("Schnittstelle erkannt: {} ({:04X}:{:04X}, {:?}){}", c.name, c.key.0, c.key.1, c.proto, if c.model.is_some() { "" } else { " – antwortet nicht" }); self.dlog(debug::Cat::Schnittstelle, l); }
         for m in &msg { let m = m.clone(); self.dlog(debug::Cat::Geraet, m); }
         self.dbg.info.clear();
+        for o in &others { let l = format!("Ohne Lichtsteuerung erkannt: {} ({:04X}:{:04X})", o.name, o.key.0, o.key.1); self.dlog(debug::Cat::Geraet, l); }
         self.cands = cands;
         self.others = others;
+        if self.page == 4 { if self.gsel < self.others.len() { let i = self.gsel; let sect = self.sect; self.gen_open(i); self.sect = sect; } else { self.page = 0; } }
         self.status = msg.join("  ·  ");
         self.push();
     }
@@ -423,6 +440,7 @@ impl Studio {
         if self.mouse.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) { self.mouse = None; dirty = true; self.dlog(debug::Cat::Geraet, "Verbindung getrennt: Maus"); }
         if let Some(g) = self.g15.as_mut() { dirty |= g.poll(); if g.dead { self.g15 = None; self.dlog(debug::Cat::Geraet, "Verbindung getrennt: G15"); } }
         dirty |= self.dbg_tick();
+        dirty |= self.gen_tick();
         for e in input::drain() {
             self.bright = if e == input::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10) };
             self.status = format!("Helligkeit {} %", self.bright);
@@ -755,8 +773,13 @@ impl Studio {
                 .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(format!("{kind} · {}", c.status)))
                 .on_click(cx.listener(move |t, _, _, cx| { if t.cands[i].model.is_some() { t.open(i); t.menu = false; cx.notify(); } })));
         }
-        for o in &self.others {
-            list = list.child(div().px_3().py_2().text_size(sp(13.)).text_color(rgb(MUTED)).child(format!("{o}  (nicht unterstützt)")));
+        for (i, o) in self.others.iter().enumerate() {
+            let kind = if o.kind == generic::GKind::Mouse { "Maus" } else { "Tastatur" };
+            list = list.child(div().id(("gdev", i)).flex().items_center().gap_2().px_3().py_2().rounded_md().text_size(sp(13.)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))
+                .child(div().w(sp(16.)))
+                .child(div().flex_1().child(o.name.clone()))
+                .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(format!("{kind} · ohne Lichtsteuerung")))
+                .on_click(cx.listener(move |t, _, _, cx| { t.gen_open(i); cx.notify(); })));
         }
         list = list.child(div().h(sp(1.)).my_1().bg(rgb(LINE)));
         for k in [self.kb.as_ref(), self.mouse.as_ref()].into_iter().flatten() {
@@ -832,17 +855,17 @@ impl Studio {
     }
 
     fn mouse_card(&self, cx: &mut Context<Self>) -> Div {
-        let zone = |id: &'static str, name: &'static str, i: usize, cx: &mut Context<Self>| {
-            let c = self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse)[i];
-            div().id(id).flex().flex_col().items_center().gap_1().cursor_pointer()
-                .child(div().size(sp(46.)).rounded_full().bg(fill(c)).border_2().border_color(rgb(LINE)))
-                .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(name))
+        let cols = self.script.as_ref().map_or(self.mcolors, |s| s.io.borrow().mouse);
+        let zone = |id: &'static str, i: usize, cx: &mut Context<Self>| {
+            div().id(id).size_full().rounded_full().bg(fill(cols[i])).cursor_pointer()
                 .on_mouse_down(MouseButton::Left, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.mcolors[i] = t.cur; t.push(); cx.notify(); }))
                 .on_mouse_down(MouseButton::Right, cx.listener(move |t, _: &MouseDownEvent, _, cx| { t.mcolors[i] = [0; 3]; t.push(); cx.notify(); }))
+                .into_any_element()
         };
         let body = if self.mouse.is_some() {
             div().flex().flex_col().gap_3().items_center()
-                .child(div().flex().gap_6().child(zone("z0", "Mausrad", 0, cx)).child(zone("z1", "Logo", 1, cx)))
+                .child(self.mouse_model(1.15, 5, true, Some(zone("z0", 0, cx)), Some(zone("z1", 1, cx))))
+                .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).text_center().child("Mausrad und Logo anklicken färbt · Rechtsklick löscht"))
                 .child(self.btn("mboth", "Beide färben", false).on_click(cx.listener(|t, _, _, cx| { t.mcolors = [t.cur; 2]; t.push(); cx.notify(); })))
         } else { div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Keine Maus verbunden") };
         ui_card().w(sp(230.))
@@ -1028,6 +1051,7 @@ impl Render for Studio {
                 (1, k, _) if k || DEBUG_ISY.load(std::sync::atomic::Ordering::Relaxed) => self.device_page(cx, false),
                 (2, _, true) => self.device_page(cx, true),
                 (3, _, _) if self.g15.is_some() => self.device_page(cx, false),
+                (4, _, _) if self.gsel < self.others.len() => self.device_page(cx, false),
                 _ => self.home(cx),
             })
             .child(div().px_5().py_2().border_t_1().border_color(rgb(LINE)).text_size(sp(12.)).text_color(rgb(MUTED)).child(self.status.clone()))

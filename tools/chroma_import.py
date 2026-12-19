@@ -49,9 +49,11 @@ def convert(f):
     for L in r.find('EffectLayers'):
         if L.findtext('Visible') == 'false': continue
         fx = L.findtext('Effect'); lname = L.findtext('Name') or fx
-        for rg in L.find('Regions'):
+        regs = [(rg, *cells_of(rg)) for rg in L.find('Regions')]
+        # neuere Dateien haben je Geraet eigene Regionen: gibt es welche fuer die V2 Analog, nur diese nehmen (sonst doppelt)
+        if any(dv == 'RAZER HUNTSMAN V2 ANALOG' for _, _, dv in regs): regs = [x for x in regs if x[2] == 'RAZER HUNTSMAN V2 ANALOG']
+        for rg, cells, dev in regs:
             d = {c.tag: (c.text or '').strip() for c in rg if len(c) == 0}
-            cells, dev = cells_of(rg)
             ids = sorted({rc2id[x] for x in cells if x in rc2id})
             if not ids: continue
             if fx == 'ambient': notes.append(f'{lname}: Bildschirmfarben (Ambient) - nicht uebernommen'); continue
@@ -100,6 +102,8 @@ JOBS = [
  ('12_diamond_thing.lua', 'diamond/ad9689b6-6f8e-4846-8601-8b9948396470.xml', 'Diamond Thing', 'Diamond Thing (UnrealHero) – gespiegelte Farbwellen in Rautenform.'),
  ('13_cherry_blossom.lua', 'cherry/8a3fbcc3-1987-4701-a007-648060005680.xml', 'Cherry Blossom', 'Cherry Blossom (UnrealHero) – Kirschblüten am Ast, fallende Blüten, Musik-Pegel.'),
  ('14_batman.lua', 'batman/37e0a90f-8acc-4c4a-a4de-4538d45bb0b9.xml', 'Batman', 'Batman (UnrealHero) – Fledermaus-Logo, kreisender Suchscheinwerfer, Musik-Pegel.'),
+ ('15_matrix.lua', 'matrix/605307c3-96a3-4979-87f4-8925488c8d5f.xml', 'Matrix', 'Matrix 2.0 (UnrealHero) – fallender grüner Code, orange Wellen beim Tippen, Musik-Pegel.'),
+ ('16_lightning_strike.lua', 'lightning/fa7be211-db79-4dc2-8698-168bbba1b224.xml', 'Lightning Strike', 'Lightning Strike (UnrealHero) – Blitze zucken über die Tastatur, dazu funkelnde Sterne.'),
 ]
 only = [a for a in sys.argv[1:] if not a.startswith('-') and not os.path.isdir(a)]
 for fn, f, title, desc in JOBS:

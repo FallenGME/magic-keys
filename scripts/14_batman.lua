@@ -5,16 +5,6 @@ local LAYERS = {
   -- Starlight
   {fx="starlight", alpha=1.0, start="auto", angle=90, speed=5, width=100, split=false, dur="medium", cols={{255,255,255,100}}, stops={0.0}, keys={"#","+",",",".","0","1","2","3","4","5","6","7","8","9","<","^","a","b","c","capslock","d","delete","down","e","end","f","f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","fn","g","h","home","i","insert","j","k","l","lctrl","left","lshift","lwin","m","menu","mmute","mplay","n","n*","n+","n-","n.","n/","n1","n2","n3","n4","n5","n6","n7","n8","n9","numlock","o","p","pagedown","pageup","pause","printscreen","q","r","ralt","rctrl","right","s","scrolllock","t","tab","u","up","v","w","x","y","z","´","ß","ä","ö","ü"}, fit=true},
   -- "Batman"
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=3, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{255,255,2,100},{0,0,0,0},{0,0,0,0}}, stops={0.68,0.73,0.77,0.82,0.86,0.91,0.96}, keys={"r"}, fit=true},
-  -- "Batman"
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=3, width=100, split=false, cols={{0,0,0,0},{255,255,2,100},{0,0,0,0},{0,0,0,0},{255,255,0,100},{0,0,0,0},{0,0,0,0}}, stops={0.73,0.77,0.82,0.86,0.91,0.96,1.0}, keys={"a"}, fit=true},
-  -- "Batman"
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=3, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{255,255,1,100},{0,0,0,0}}, stops={0.73,0.77,0.82,0.86,0.91,0.96,1.0}, keys={"v"}, fit=true},
-  -- "Batman"
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=3, width=100, split=false, cols={{0,0,0,0},{255,255,2,100},{0,0,0,0},{0,0,0,0}}, stops={0.68,0.73,0.77,0.82}, keys={"b"}, fit=true},
-  -- "Batman"
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=3, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{255,255,2,100},{0,0,0,0},{0,0,0,0}}, stops={0.64,0.68,0.73,0.77,0.82,0.86,0.91}, keys={"n"}, fit=true},
-  -- "Batman"
   {fx="wave", alpha=1.0, start="auto", angle=0, speed=3, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{255,255,0,100},{0,0,0,0},{0,0,0,0}}, stops={0.68,0.73,0.77,0.82,0.86,0.91,0.96}, keys={"r"}, fit=true},
   -- "Batman"
   {fx="wave", alpha=1.0, start="auto", angle=0, speed=3, width=100, split=false, cols={{0,0,0,0},{255,255,0,100},{0,0,0,0},{0,0,0,0},{255,255,0,100},{0,0,0,0},{0,0,0,0}}, stops={0.73,0.77,0.82,0.86,0.91,0.96,1.0}, keys={"a"}, fit=true},

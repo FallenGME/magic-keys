@@ -54,7 +54,7 @@ fn data_path(name: &str) -> String {
     dir.join(name).to_string_lossy().into_owned()
 }
 
-const EXAMPLES: [(&str, &str); 14] = [
+const EXAMPLES: [(&str, &str); 16] = [
     ("01_klick_welle.lua", include_str!("../scripts/01_klick_welle.lua")),
     ("02_reaktiv.lua", include_str!("../scripts/02_reaktiv.lua")),
     ("03_regenbogen_welle.lua", include_str!("../scripts/03_regenbogen_welle.lua")),
@@ -69,12 +69,39 @@ const EXAMPLES: [(&str, &str); 14] = [
     ("12_diamond_thing.lua", include_str!("../scripts/12_diamond_thing.lua")),
     ("13_cherry_blossom.lua", include_str!("../scripts/13_cherry_blossom.lua")),
     ("14_batman.lua", include_str!("../scripts/14_batman.lua")),
+    ("15_matrix.lua", include_str!("../scripts/15_matrix.lua")),
+    ("16_lightning_strike.lua", include_str!("../scripts/16_lightning_strike.lua")),
 ];
 
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
 
 /// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
-const LEGACY: [(&str, &str); 16] = [
+const LEGACY: &[(&str, &str)] = &[
+    // v0.3.5: Chroma-Effekte mit doppelten Ebenen (Regionen zweier Tastaturen, eine davon verschoben)
+    ("06_clix_mini.lua", "116dd0bd556caf52cc58256fba361c3cb280968982c48292aef03c7186511c23"),
+    ("07_aurora_borealis.lua", "c56126597bd5231822b098bc7e4cee87a0a79fcf5fc880ea80689dbf45ac4da4"),
+    ("08_ambient_dream.lua", "40822e57ee599a353d3c01e924e5921e98e21d4f13d5adcee82468275c10bfc6"),
+    ("09_butterfly_nebula.lua", "32310760b9d27be7d408d0b553f46480ba79bff794ea4b8a9f564838e8cabdb0"),
+    ("10_heart_on_press.lua", "83cbc406a3593df6fd7ab3fb6ad16da3775dc8913e7bc599b0d19236d9dd4c2e"),
+    ("11_electricity.lua", "a5ebda13bd4ec3d40a529388b16eaaece25867b23e3ad2a61b3c586b834c43c0"),
+    ("12_diamond_thing.lua", "406fa750db73c6595bd28dc301e88429403664156302155ba9e1f26efaab2bc6"),
+    ("13_cherry_blossom.lua", "78e0728e0a6cdf15693dfe2be69e8fc1858b1323b2d57ac30867574873e13ae8"),
+    ("14_batman.lua", "0d85fb7bf7f015443d8d556da449467966dd006aa858f8fc4308dd4618910bb6"),
+    // Zwischenstand vor v0.3.5 (Engine ohne Wellen-Pause)
+    ("01_klick_welle.lua", "11b6c1339a0725fc009d68b31cd48f41534b2c7775e0c9af557008ce35246702"),
+    ("02_reaktiv.lua", "22c7d44728feaaa799710c6ec5dce0db940bda4db72d80c2a714918ca9ef63b4"),
+    ("03_regenbogen_welle.lua", "67bd9fdd526cb21329b4f6640c7a78b910438750636f3e03fcb15745c65f4824"),
+    ("04_atmen.lua", "ea261c51e387c677f6359dd7a092b984fb08b43a3e7823d56e1007a9eec57459"),
+    ("05_deutschland.lua", "abbc849d9bc463ae9cd28dc846598454ce877c6d3bb39b591df6d927ea7c1041"),
+    ("06_clix_mini.lua", "a9ea97117184ec2fe6a5562cdbfa9abc74fe122a184d7240e9216ea07a01ddee"),
+    ("07_aurora_borealis.lua", "8143f0b4b7ed0d690fbdbdb6a90e2202f60ce40268e6df98bf59c13bcaf4d4dc"),
+    ("08_ambient_dream.lua", "e31058b4296191de4c118288b4aaacfea2488faff32d77bfce6fe1c1e0f17b64"),
+    ("09_butterfly_nebula.lua", "16e4996246ab48b2fef77581e475195275f2110a8778912b4f13c0380802611b"),
+    ("10_heart_on_press.lua", "b7ea31f29f0693bb4d1cb1982b77a2369a46425d170b71c5e1b8ed4b6712d82c"),
+    ("11_electricity.lua", "5400fda309f3941f200130f9264fbd89fb2571fd94dba7a90c161f6e71d31845"),
+    ("12_diamond_thing.lua", "df0e371251c14df5c667a03b2f93487e2e26ed3f88311ddd6291fd7c1262f564"),
+    ("13_cherry_blossom.lua", "75fb7ae2d17da1be3863b63c9f169123b591528929bfa34528a4956f007dab43"),
+    ("14_batman.lua", "e633149e64d9ff31ac0096984598b54ddf34c8311ccdb24268d5c5ffe25ba62f"),
     // v0.3.4: Engine ohne echtes Audio, Farbrad, Formanpassung, Einmal-Ablauf
     ("01_klick_welle.lua", "ef859aab8828aa988b4f64fc4c5b6cf32ca795d6e87dfb1b0830aa7ec2f18a5a"),
     ("02_reaktiv.lua", "a2216d99d76dc5027224badae313b8f273a42a7bb880b33366a6b757cc33a400"),

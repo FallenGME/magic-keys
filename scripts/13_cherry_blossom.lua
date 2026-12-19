@@ -13,27 +13,15 @@ local LAYERS = {
   -- Falling Blossoms
   {fx="wave", alpha=1.0, start="auto", angle=132, speed=5, width=100, split=false, cols={{0,0,0,0},{255,223,240,100},{255,223,240,100},{0,0,0,0}}, stops={0.14,0.25,0.4,0.48}, keys={"delete","down","f11","f12","printscreen","right","up"}, fit=true},
   -- Branch
-  {fx="wave", alpha=1.0, start="auto", angle=342, speed=15, width=100, split=true, cols={{64,45,23,100},{92,65,33,100},{64,45,23,100}}, stops={0.0,0.5,1.0}, keys={".","0","1","2","3","9","<","^","e","end","f","g","h","home","i","insert","lctrl","n*","n-","n4","n7","n8","n9","pagedown","u","x","y","z","´","ß","ä","ü"}, fit=true},
-  -- Branch
   {fx="wave", alpha=1.0, start="auto", angle=342, speed=15, width=100, split=true, cols={{64,45,23,100},{92,65,33,100},{64,45,23,100}}, stops={0.0,0.56,1.0}, keys={".","0","1","2","3","9","<","^","e","end","f","g","h","home","i","insert","lctrl","n*","n-","n4","n5","n7","n8","pagedown","u","x","y","z","´","ß","ä","ü"}, fit=true},
-  -- Static Blossoms
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=false, cols={{110,71,107,100},{255,166,250,100},{110,71,107,100}}, stops={0.0,0.5,1.0}, keys={",","7","fn","lshift","lwin","n-","n6","pageup","scrolllock","t","tab"}, fit=true},
-  -- Static Blossoms
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=false, cols={{110,5,88,100},{77,5,82,100},{110,5,88,100}}, stops={0.0,0.5,1.0}, keys={".","^","home","lctrl","n9","z"}, fit=true},
   -- Static Blossoms
   {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=false, cols={{110,71,107,100},{255,166,250,100},{110,71,107,100}}, stops={0.0,0.52,1.0}, keys={",","7","fn","lshift","lwin","n-","n6","pageup","scrolllock","t","tab"}, fit=true},
   -- Static Blossoms
   {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=false, cols={{110,5,88,100},{77,5,82,100},{110,5,88,100}}, stops={0.0,0.53,1.0}, keys={".","<","^","home","n9","z"}, fit=true},
   -- Falling Blossoms
   {fx="wave", alpha=1.0, start="auto", angle=208, speed=3, width=100, split=false, cols={{0,0,0,0},{255,166,250,100},{255,166,250,100},{0,0,0,0}}, stops={0.34,0.43,0.54,0.62}, keys={"#","0","2","3","d","f10","f2","f3","f9","lwin","p","rctrl","s","w","x","y","ß","ä","ü"}, fit=true},
-  -- Falling Blossoms
-  {fx="wave", alpha=1.0, start="auto", angle=208, speed=3, width=100, split=false, cols={{0,0,0,0},{255,166,250,100},{255,166,250,100},{0,0,0,0}}, stops={0.34,0.43,0.53,0.62}, keys={"#","0","2","3","d","f10","f2","f3","f9","lwin","p","rctrl","s","w","x","y","ß","ä","ü"}, fit=true},
-  -- Falling Blossoms
-  {fx="wave", alpha=1.0, start="auto", angle=132, speed=5, width=100, split=false, cols={{0,0,0,0},{255,166,250,100},{255,166,250,100},{0,0,0,0}}, stops={0.34,0.43,0.53,0.62}, keys={"n.","n/","n2","n3","n5","n7","n8","numlock","pause"}, fit=true},
   -- Reactive
   {fx="reactive", alpha=1.0, start="auto", angle=90, speed=5, width=100, split=false, dur="medium", cols={{255,9,233,100},{0,0,0,0}}, keys={"#","+",",",".","0","1","2","3","4","5","6","7","8","9","<","^","a","b","c","capslock","d","delete","down","e","end","f","f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","fn","g","h","home","i","insert","j","k","l","lctrl","left","lshift","lwin","m","menu","mmute","mplay","n","n*","n+","n-","n.","n/","n1","n2","n3","n4","n5","n6","n7","n8","n9","numlock","o","p","pagedown","pageup","pause","printscreen","q","r","ralt","rctrl","right","s","scrolllock","t","tab","u","up","v","w","x","y","z","´","ß","ä","ö","ü"}, fit=true},
-  -- Caps Lock/Num Lock
-  {fx="event", alpha=1.0, start="onselectedkeypress", trigger="toggle", target="self", mode="solid", cols={{255,9,233,100}}, keys={"capslock"}},
   -- Caps Lock/Num Lock
   {fx="event", alpha=1.0, start="onselectedkeypress", trigger="toggle", target="self", mode="solid", cols={{255,9,233,100}}, keys={"numlock"}},
   -- Caps Lock/Num Lock

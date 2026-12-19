@@ -223,11 +223,12 @@ mod tests {
         }
     }
 
-    const CHROMA: [(&str, &str); 9] = [("clix", include_str!("../scripts/06_clix_mini.lua")), ("aurora", include_str!("../scripts/07_aurora_borealis.lua")),
+    const CHROMA: [(&str, &str); 11] = [("clix", include_str!("../scripts/06_clix_mini.lua")), ("aurora", include_str!("../scripts/07_aurora_borealis.lua")),
         ("ambient", include_str!("../scripts/08_ambient_dream.lua")), ("butterfly", include_str!("../scripts/09_butterfly_nebula.lua")),
         ("heart", include_str!("../scripts/10_heart_on_press.lua")), ("electricity", include_str!("../scripts/11_electricity.lua")),
         ("diamond", include_str!("../scripts/12_diamond_thing.lua")), ("cherry", include_str!("../scripts/13_cherry_blossom.lua")),
-        ("batman", include_str!("../scripts/14_batman.lua"))];
+        ("batman", include_str!("../scripts/14_batman.lua")), ("matrix", include_str!("../scripts/15_matrix.lua")),
+        ("lightning", include_str!("../scripts/16_lightning_strike.lua"))];
 
     fn layout_keys(p: crate::kb::Proto) -> (Vec<(String, f32, f32)>, (f32, f32)) {
         let l = crate::layout::build_with(p, crate::layout::Kind::IsoDe);

@@ -4,8 +4,6 @@
 local LAYERS = {
   -- Wave
   {fx="wave", alpha=1.0, start="auto", angle=90, speed=4, width=100, split=true, cols={{1,1,20,100},{18,2,31,100},{1,1,20,100}}, stops={0.0,0.5,1.0}, keys={"#","+",",",".","0","1","2","3","4","5","6","7","8","9","<","^","a","b","c","capslock","d","delete","down","e","end","f","f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","fn","g","h","home","i","insert","j","k","l","lctrl","left","lshift","lwin","m","menu","mmute","mplay","n","n*","n+","n-","n.","n/","n1","n2","n3","n4","n5","n6","n7","n8","n9","numlock","o","p","pagedown","pageup","pause","printscreen","q","r","ralt","rctrl","right","s","scrolllock","t","tab","u","up","v","w","x","y","z","´","ß","ä","ö","ü"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=4, width=100, split=true, cols={{1,1,20,100},{18,2,31,100},{1,1,20,100}}, stops={0.0,0.51,1.0}, keys={"#","+",",",".","0","1","2","3","4","5","6","7","8","9","<","^","a","b","c","capslock","d","delete","down","e","end","f","f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","fn","g","h","home","i","insert","j","k","l","lctrl","left","lshift","lwin","m","menu","mmute","mplay","n","n*","n+","n-","n.","n/","n1","n2","n3","n4","n5","n6","n7","n8","n9","numlock","o","p","pagedown","pageup","pause","printscreen","q","r","ralt","rctrl","right","s","scrolllock","t","tab","u","up","v","w","x","y","z","´","ß","ä","ö","ü"}, fit=true},
   -- Ripple
   {fx="ripple", alpha=1.0, start="onselectedkeypress", angle=90, speed=10, width=300, split=false, cols={{44,5,76,100}}, stops={0.0}, keys={"#","+",",",".","0","1","2","3","4","5","6","7","8","9","<","^","a","b","c","capslock","d","delete","down","e","end","f","f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","fn","g","h","home","i","insert","j","k","l","lctrl","left","lshift","lwin","m","menu","mmute","mplay","n","n*","n+","n-","n.","n/","n1","n2","n3","n4","n5","n6","n7","n8","n9","numlock","o","p","pagedown","pageup","pause","printscreen","q","r","ralt","rctrl","right","s","scrolllock","t","tab","u","up","v","w","x","y","z","´","ß","ä","ö","ü"}, fit=true},
   -- Audio Meter
@@ -39,30 +37,6 @@ local LAYERS = {
   -- Wave
   {fx="wave", alpha=1.0, start="auto", angle=41, speed=15, width=100, split=false, cols={{0,0,0,0},{240,12,255,100},{240,12,255,100},{240,12,255,100},{0,0,0,0}}, stops={0.0,0.25,0.59,0.75,1.0}, keys={"delete","j","v","x","ö"}, fit=true},
   -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=95, speed=6, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{150,255,108,100},{150,255,108,100},{0,0,0,0}}, stops={0.0,0.2,0.4,0.75,1.0}, keys={"6","capslock","f6","mmute","n7","ralt","w"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=146, speed=6, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{150,255,108,100},{150,255,108,100},{0,0,0,0}}, stops={0.08,0.2,0.4,0.75,1.0}, keys={"4","8","f5","pagedown","up"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=170, speed=6, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{150,255,108,100},{150,255,108,100},{0,0,0,0}}, stops={0.07,0.2,0.4,0.75,1.0}, keys={"9","e","f7","menu","n*","n4"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=6, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{150,255,108,100},{150,255,108,100},{0,0,0,0}}, stops={0.09,0.2,0.4,0.75,1.0}, keys={"3","f8","fn","n-","n8"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=154, speed=6, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{150,255,108,100},{150,255,108,100},{0,0,0,0}}, stops={0.07,0.2,0.4,0.75,1.0}, keys={"5","f9","left","n9","tab"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=16, speed=15, width=100, split=false, cols={{0,0,0,0},{240,12,255,100},{240,12,255,100},{240,12,255,100},{0,0,0,0}}, stops={0.0,0.25,0.53,0.75,1.0}, keys={"+","f12","h","i","lwin"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=126, speed=6, width=100, split=false, cols={{0,0,0,0},{0,0,0,0},{150,255,108,100},{150,255,108,100},{0,0,0,0}}, stops={0.06,0.2,0.4,0.75,1.0}, keys={"2","7","n/","q","rctrl"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=61, speed=15, width=100, split=false, cols={{0,0,0,0},{240,12,255,100},{240,12,255,100},{240,12,255,100},{0,0,0,0}}, stops={0.0,0.25,0.54,0.75,1.0}, keys={"f","home","n","o","pause","y","´"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=1, speed=15, width=100, split=false, cols={{0,0,0,0},{240,12,255,100},{240,12,255,100},{240,12,255,100},{0,0,0,0}}, stops={0.0,0.25,0.52,0.75,1.0}, keys={"d","m","z","ä"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=false, cols={{0,0,0,0},{240,12,255,100},{240,12,255,100},{240,12,255,100},{0,0,0,0}}, stops={0.0,0.25,0.4,0.75,1.0}, keys={"c","lctrl","printscreen","u","ü"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=27, speed=15, width=100, split=false, cols={{0,0,0,0},{240,12,255,100},{240,12,255,100},{240,12,255,100},{0,0,0,0}}, stops={0.0,0.25,0.53,0.75,1.0}, keys={"g","insert","l","p"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=41, speed=15, width=100, split=false, cols={{0,0,0,0},{240,12,255,100},{240,12,255,100},{240,12,255,100},{0,0,0,0}}, stops={0.0,0.25,0.55,0.75,1.0}, keys={"delete","j","v","x","ö"}, fit=true},
-  -- Wave
   {fx="wave", alpha=1.0, start="auto", angle=0, speed=15, width=300, split=false, cols={{0,0,0,0},{255,255,255,100},{0,0,0,0},{0,0,0,0}}, stops={0.08,0.22,0.38,0.6}, keys={"2","d","f2","w","y"}, fit=true},
   -- Wave
   {fx="wave", alpha=1.0, start="auto", angle=0, speed=15, width=300, split=false, cols={{0,0,0,0},{255,255,255,100},{0,0,0,0},{0,0,0,0}}, stops={0.59,0.74,0.88,0.99}, keys={"7","b","f6","j","z"}, fit=true},
@@ -70,14 +44,6 @@ local LAYERS = {
   {fx="wave", alpha=1.0, start="auto", angle=0, speed=15, width=300, split=false, cols={{0,0,0,0},{255,255,255,100},{0,0,0,0},{0,0,0,0}}, stops={0.34,0.48,0.66,0.86}, keys={".","f10","fn","p","ß","ä"}, fit=true},
   -- Wave
   {fx="wave", alpha=1.0, start="auto", angle=0, speed=15, width=300, split=false, cols={{0,0,0,0},{255,255,255,100},{0,0,0,0}}, stops={0.75,0.87,1.0}, keys={"down","end","home","scrolllock","up"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=15, width=300, split=false, cols={{0,0,0,0},{255,255,255,100},{0,0,0,0},{0,0,0,0}}, stops={0.08,0.22,0.38,0.61}, keys={"2","d","f2","w","y"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=15, width=300, split=false, cols={{0,0,0,0},{255,255,255,100},{0,0,0,0},{0,0,0,0}}, stops={0.59,0.74,0.88,0.97}, keys={"7","b","f6","j","z"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=15, width=300, split=false, cols={{0,0,0,0},{255,255,255,100},{0,0,0,0},{0,0,0,0}}, stops={0.34,0.48,0.66,0.83}, keys={".","f10","fn","p","ß","ä"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=0, speed=15, width=300, split=false, cols={{0,0,0,0},{0,0,0,0},{255,255,255,100},{0,0,0,0}}, stops={0.41,0.75,0.87,1.0}, keys={"down","end","home","scrolllock","up"}, fit=true},
   -- Reactive
   {fx="reactive", alpha=1.0, start="auto", angle=90, speed=5, width=100, split=false, dur="medium", cols={{0,255,0,100},{0,0,0,0}}, keys={"#","+",",",".","0","1","2","3","4","5","6","7","8","9","<","^","a","b","c","capslock","d","delete","down","e","end","f","f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","fn","g","h","home","i","insert","j","k","l","lctrl","left","lshift","lwin","m","menu","mmute","mplay","n","n*","n+","n-","n.","n/","n1","n2","n3","n4","n5","n6","n7","n8","n9","numlock","o","p","pagedown","pageup","pause","printscreen","q","r","ralt","rctrl","right","s","scrolllock","t","tab","u","up","v","w","x","y","z","´","ß","ä","ö","ü"}, fit=true}
 }

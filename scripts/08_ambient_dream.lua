@@ -1,20 +1,7 @@
 -- Ambient Dream: Ambient Dream (UnrealHero) – Razer-Chroma-Effekt umgesetzt (ohne Bildschirmfarben).
 -- Aus Razer Chroma Studio übernommen. Formen sind für eine Volltastatur entworfen und werden auf kleinere Tastaturen übertragen.
 -- Nicht übernommen: Ambient Awareness: Bildschirmfarben (Ambient) - nicht uebernommen
--- Nicht übernommen: Ambient Awareness: Bildschirmfarben (Ambient) - nicht uebernommen
 local LAYERS = {
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=2, width=100, split=true, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,118,120,100},{0,118,120,100},{0,0,0,0}}, stops={0.05,0.25,0.5,0.62,0.75,0.88,1.0}, keys={"f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","mmute","mplay","pause","printscreen","scrolllock"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=4, width=100, split=true, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,118,120,100},{0,118,120,100},{0,0,0,0}}, stops={0.0,0.32,0.5,0.62,0.75,0.88,1.0}, keys={"0","1","2","3","4","5","6","7","8","9","^","home","insert","n*","n-","n/","numlock","pageup","´","ß"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=6, width=100, split=true, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,118,120,100},{0,118,120,100},{0,0,0,0}}, stops={0.03,0.29,0.5,0.62,0.75,0.88,1.0}, keys={"+","delete","e","end","i","n+","n7","n8","n9","o","p","pagedown","q","r","t","tab","u","w","z","ü"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=8, width=100, split=true, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,118,120,100},{0,118,120,100},{0,0,0,0}}, stops={0.03,0.28,0.5,0.62,0.75,0.88,1.0}, keys={"#","a","capslock","d","f","g","h","j","k","l","n4","n5","n6","s","ä","ö"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=10, width=100, split=true, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,118,120,100},{0,118,120,100},{0,0,0,0}}, stops={0.06,0.25,0.5,0.62,0.75,0.88,1.0}, keys={",",".","<","b","c","lshift","m","n","n1","n2","n3","up","v","x","y"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=12, width=100, split=true, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,118,120,100},{0,118,120,100},{0,0,0,0}}, stops={0.03,0.25,0.5,0.62,0.75,0.88,1.0}, keys={"down","fn","lctrl","left","lwin","menu","n.","ralt","rctrl","right"}, fit=true},
   -- Wave
   {fx="wave", alpha=1.0, start="auto", angle=90, speed=2, width=100, split=true, cols={{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,118,120,100},{0,118,120,100},{0,0,0,0}}, stops={0.0,0.25,0.5,0.62,0.75,0.88,1.0}, keys={"f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","mmute","mplay","pause","printscreen","scrolllock"}, fit=true},
   -- Wave

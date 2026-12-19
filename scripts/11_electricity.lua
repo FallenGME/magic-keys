@@ -12,12 +12,6 @@ local LAYERS = {
   {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=true, cols={{0,0,1,100},{0,0,0,0},{0,0,1,100},{0,0,1,100},{0,0,0,0},{0,0,1,100}}, stops={0.19,0.35,0.53,0.61,0.74,0.87}, keys={".","0","2","4","6","8","^","b","c","home","lshift","m","n*","n2","numlock","up","y","´"}, fit=true},
   -- Wave
   {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=true, cols={{0,0,1,100},{0,0,0,0},{0,0,0,0},{0,0,1,100},{0,0,1,100}}, stops={0.39,0.52,0.57,0.69,0.87}, keys={"#","a","d","delete","e","g","j","l","n+","n4","n6","n8","o","pagedown","q","t","u","ä","ü"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=true, cols={{0,0,1,100},{0,0,0,0},{0,0,1,100},{0,0,1,100},{0,0,1,100},{0,0,0,0},{1,0,0,100}}, stops={0.0,0.15,0.3,0.53,0.74,0.87,0.99}, keys={"f1","f10","f12","f3","f6","f8","left","lwin","menu","mplay","ralt","right","scrolllock"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=true, cols={{0,0,1,100},{0,0,0,0},{0,0,1,100},{0,0,1,100},{0,0,0,0},{0,0,1,100},{0,0,1,100}}, stops={0.19,0.35,0.53,0.61,0.74,0.87,0.97}, keys={".","0","2","4","6","8","^","b","c","insert","lshift","m","n-","n/","n1","n3","pageup","up","y","´"}, fit=true},
-  -- Wave
-  {fx="wave", alpha=1.0, start="auto", angle=90, speed=15, width=100, split=true, cols={{0,0,1,100},{0,0,0,0},{0,0,0,0},{0,0,1,100},{0,0,1,100}}, stops={0.39,0.52,0.57,0.69,0.84}, keys={"#","a","d","e","end","g","j","l","n5","n7","n9","o","q","t","u","ä","ü"}, fit=true},
   -- Ripple
   {fx="ripple", alpha=1.0, start="onkeypress", angle=90, speed=30, width=400, split=false, cols={{1,0,0,100},{0,0,0,0}}, stops={0.08,0.13}, keys={"#","+",",",".","0","1","2","3","4","5","6","7","8","9","<","^","a","b","c","capslock","d","delete","down","e","end","f","f1","f10","f11","f12","f2","f3","f4","f5","f6","f7","f8","f9","fn","g","h","home","i","insert","j","k","l","lctrl","left","lshift","lwin","m","menu","mmute","mplay","n","n*","n+","n-","n.","n/","n1","n2","n3","n4","n5","n6","n7","n8","n9","numlock","o","p","pagedown","pageup","pause","printscreen","q","r","ralt","rctrl","right","s","scrolllock","t","tab","u","up","v","w","x","y","z","´","ß","ä","ö","ü"}, fit=true},
   -- Ripple

@@ -203,7 +203,8 @@ mod tests {
                     include_str!("../scripts/08_ambient_dream.lua"), include_str!("../scripts/09_butterfly_nebula.lua"),
                     include_str!("../scripts/10_heart_on_press.lua"), include_str!("../scripts/11_electricity.lua"),
                     include_str!("../scripts/12_diamond_thing.lua"), include_str!("../scripts/13_cherry_blossom.lua"),
-                    include_str!("../scripts/14_batman.lua")] {
+                    include_str!("../scripts/14_batman.lua"), include_str!("../scripts/15_matrix.lua"),
+                    include_str!("../scripts/16_lightning_strike.lua")] {
             let a = parse(src).unwrap();
             let b = parse(&generate(&a)).unwrap();
             assert_eq!(a.len(), b.len());

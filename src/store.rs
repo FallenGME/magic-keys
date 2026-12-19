@@ -99,10 +99,12 @@ pub struct Settings {
     pub auto_switch: bool,
     pub rules: Vec<Rule>, // Reihenfolge = Prioritaet
     pub layout: String,   // "iso-de" | "iso-uk" | "ansi-us"
+    pub lock_caps: bool,  // Feststelltaste leuchtet in fester Farbe, solange sie aktiv ist
+    pub lock_num: bool,   // dasselbe fuer Num
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { active: "Standard".into(), default: "Standard".into(), auto_switch: false, rules: vec![], layout: "iso-de".into() } }
+    fn default() -> Self { Settings { active: "Standard".into(), default: "Standard".into(), auto_switch: false, rules: vec![], layout: "iso-de".into(), lock_caps: false, lock_num: false } }
 }
 
 impl Settings {
@@ -113,13 +115,15 @@ impl Settings {
         if let Some(x) = v.get("default").and_then(|x| x.as_str()) { s.default = x.into(); }
         if let Some(x) = v.get("auto_switch").and_then(|x| x.as_bool()) { s.auto_switch = x; }
         if let Some(x) = v.get("layout").and_then(|x| x.as_str()) { s.layout = x.into(); }
+        if let Some(x) = v.get("lock_caps").and_then(|x| x.as_bool()) { s.lock_caps = x; }
+        if let Some(x) = v.get("lock_num").and_then(|x| x.as_bool()) { s.lock_num = x; }
         if let Some(r) = v.get("rules").and_then(|r| r.as_array()) {
             s.rules = r.iter().filter_map(|r| Some(Rule { exe: r.get("exe")?.as_str()?.to_lowercase(), profile: r.get("profile")?.as_str()?.into() })).collect();
         }
         s
     }
     pub fn save(&self, file: &str) {
-        let v = json!({ "active": self.active, "default": self.default, "auto_switch": self.auto_switch, "layout": self.layout,
+        let v = json!({ "active": self.active, "default": self.default, "auto_switch": self.auto_switch, "layout": self.layout, "lock_caps": self.lock_caps, "lock_num": self.lock_num,
             "rules": self.rules.iter().map(|r| json!({ "exe": r.exe, "profile": r.profile })).collect::<Vec<_>>() });
         let _ = std::fs::write(file, serde_json::to_string_pretty(&v).unwrap());
     }

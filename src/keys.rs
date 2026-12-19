@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[link(name = "user32")]
-extern "system" { fn GetAsyncKeyState(vk: i32) -> i16; }
+extern "system" { fn GetAsyncKeyState(vk: i32) -> i16; fn GetKeyState(vk: i32) -> i16; }
 
 fn table() -> Vec<(i32, String)> {
     let mut t: Vec<(i32, String)> = vec![];
@@ -32,6 +32,9 @@ fn table() -> Vec<(i32, String)> {
 
 /// Ist die Taste (Windows-Tastencode) gerade gedrueckt? Gilt fuer alle Tastaturen und Maeuse gemeinsam.
 pub fn down(vk: i32) -> bool { (unsafe { GetAsyncKeyState(vk) }) as u16 & 0x8000 != 0 }
+
+/// Rasten die Feststelltaste und Num gerade ein? (Umschaltzustand, gilt fuer alle Tastaturen gemeinsam.)
+pub fn locks() -> (bool, bool) { ((unsafe { GetKeyState(0x14) }) & 1 != 0, (unsafe { GetKeyState(0x90) }) & 1 != 0) }
 
 /// Windows-Tastencode zu einer Layout-Id (None = Taste nicht erkennbar, z. B. Fn).
 pub fn vk_of(id: &str) -> Option<u32> { table().into_iter().find(|(_, n)| n == id).map(|(vk, _)| vk as u32) }

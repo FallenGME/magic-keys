@@ -4215,7 +4215,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-studio"
-version = "0.3.11"
+version = "0.3.12"
 dependencies = [
  "cpal",
  "embed-resource",

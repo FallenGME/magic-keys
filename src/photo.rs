@@ -3,7 +3,7 @@
 //! Bilder liegen in hoeherer Aufloesung vor; Koordinaten unten sind in Logik-Pixeln (w x h).
 //! Die Tastenpositionen im Foto sind von Hand eingemessen (Pixel im eingebetteten Bild).
 use super::*;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Model { Ornata, WhiteIsy }
@@ -24,16 +24,11 @@ pub enum KbMode {
 /// img = None: Gehaeuse wird gezeichnet (nachgebaute Form, bei jeder Groesse scharf).
 pub struct Photo { pub model: Model, pub w: f32, pub h: f32, pub img: Option<Arc<Image>> }
 
-fn load(cell: &'static OnceLock<Arc<Image>>, bytes: &'static [u8]) -> Arc<Image> {
-    cell.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))).clone()
-}
-static WHITE: OnceLock<Arc<Image>> = OnceLock::new();
-
 /// Foto fuer das verbundene Geraet, falls eines eingemessen ist.
 pub fn for_device(name: &str, proto: Proto) -> Option<Photo> {
     match proto {
         Proto::Razer if name.contains("Ornata") => Some(Photo { model: Model::Ornata, w: 1358., h: 456., img: None }),
-        Proto::Sino => Some(Photo { model: Model::WhiteIsy, w: 1952., h: 830., img: Some(load(&WHITE, include_bytes!("../assets/photos/white.png"))) }),
+        Proto::Sino => Some(Photo { model: Model::WhiteIsy, w: 1952., h: 830., img: None }),
         _ => None,
     }
 }
@@ -150,6 +145,7 @@ impl Studio {
     fn drawn_body(&self, mut d: Div, ph: &Photo, s: f32) -> Div {
         let p = |v: f32| sp(v * s);
         let r = |x: f32, y: f32, w: f32, h: f32| div().absolute().left(p(x)).top(p(y)).w(p(w)).h(p(h));
+        if ph.model == Model::WhiteIsy { return self.drawn_body_isy(d, ph, s); }
         // Kabelnase oben und Gehaeuse
         d = d.child(r(664., 0., 30., 12.).rounded_t(p(4.)).bg(rgb(0x151517)));
         d = d.child(r(4., 6., ph.w - 8., ph.h - 10.).rounded(p(16.)).border_1().border_color(rgb(0x34343a))
@@ -164,6 +160,44 @@ impl Studio {
         for &(x, y, w, h) in &wells { d = d.child(r(x - 9., y - 9., w + 18., h + 18.).rounded(p(8.)).bg(rgb(0x0a0a0b))); }
         // Status-LEDs zwischen Navigationsblock und Pfeiltasten
         for i in 0..5 { d = d.child(r(928. + 28.3 * i as f32, 250., 6., 6.).rounded_full().bg(rgb(if i == 3 { 0x5a5a60 } else { 0xe8e8ec }))); }
+        d
+    }
+
+    /// Nachgebautes Gehaeuse der weissen ISY IGK-6500: helle Wanne, Tastenmulden je Block, Drehknopf oben rechts
+    /// und die drei Anzeigen (Caps, Win-Sperre, Mac) rechts neben den Pfeiltasten.
+    fn drawn_body_isy(&self, mut d: Div, ph: &Photo, s: f32) -> Div {
+        let p = |v: f32| sp(v * s);
+        let r = |x: f32, y: f32, w: f32, h: f32| div().absolute().left(p(x)).top(p(y)).w(p(w)).h(p(h));
+        // Gehaeuse mit Fase und Oberseite
+        d = d.child(r(4., 4., ph.w - 8., ph.h - 8.).rounded(p(46.)).border_1().border_color(rgb(0xb9b9c1))
+            .bg(linear_gradient(180., linear_color_stop(rgb(0xf7f7f9), 0.), linear_color_stop(rgb(0xd4d4da), 1.))));
+        d = d.child(r(22., 22., ph.w - 44., ph.h - 44.).rounded(p(34.)).border_1().border_color(rgb(0xc9c9d0))
+            .bg(linear_gradient(180., linear_color_stop(rgb(0xeeeef1), 0.), linear_color_stop(rgb(0xe2e2e7), 1.))));
+        d = d.child(r(70., 23., ph.w - 140., 2.).bg(rgb(0xffffff)));
+        // Tastenmulden: Rand und Boden je Taste, nach aussen erweitert -> Bloecke verschmelzen
+        let wells: Vec<_> = self.layout.keys.iter().filter(|k| !(k.label.is_empty() && k.join != 2)).filter_map(|k| rect(ph.model, k)).collect();
+        for &(x, y, w, h) in &wells { d = d.child(r(x - 26., y - 24., w + 52., h + 50.).rounded(p(22.)).bg(rgb(0xc3c3cb))); }
+        for &(x, y, w, h) in &wells { d = d.child(r(x - 22., y - 20., w + 44., h + 42.).rounded(p(19.)).bg(rgb(0xdcdce2))); }
+        // Drehknopf: Schatten, geriffelter Rand, Kappe mit Metallverlauf, Markierung
+        let (cx, cy) = (1872., 107.);
+        d = d.child(r(cx - 74., cy - 66., 148., 148.).rounded_full().bg(rgb(0xb4b4bc)));
+        d = d.child(r(cx - 70., cy - 70., 140., 140.).rounded_full().border_2().border_color(rgb(0x9c9ca6))
+            .bg(linear_gradient(135., linear_color_stop(rgb(0xf2f2f5), 0.), linear_color_stop(rgb(0x9a9aa4), 1.))));
+        d = d.child(r(cx - 54., cy - 54., 108., 108.).rounded_full().border_1().border_color(rgb(0xc4c4cc))
+            .bg(linear_gradient(315., linear_color_stop(rgb(0xe9e9ee), 0.), linear_color_stop(rgb(0xfdfdfe), 1.))));
+        d = d.child(r(cx - 4., cy - 48., 8., 22.).rounded_full().bg(rgb(0x8d8d98)));
+        // Anzeigen: Caps (A), Windows-Sperre (Schloss), Mac
+        d = d.child(r(1786., 538., 112., 126.).rounded(p(12.)).border_1().border_color(rgb(0xc3c3cb)).bg(rgb(0xe8e8ec)));
+        for (i, lbl) in ["A", "", "Mac"].iter().enumerate() {
+            let y = 566. + 38. * i as f32;
+            d = d.child(r(1816., y - 3., 20., 8.).rounded_full().bg(rgb(if i == 2 { 0x8a8a92 } else { 0x4a4a52 })));
+            if i == 1 {
+                d = d.child(r(1844., y - 9., 18., 14.).rounded(p(3.)).bg(rgb(0x3a3a42)));
+                d = d.child(r(1847., y - 18., 12., 12.).rounded_t(p(6.)).border_2().border_color(rgb(0x3a3a42)));
+            } else {
+                d = d.child(r(1840., y - 17., 60., 30.).text_size(p(if i == 0 { 26. } else { 20. })).font_weight(FontWeight::BOLD).text_color(rgb(0x3a3a42)).child(*lbl));
+            }
+        }
         d
     }
 

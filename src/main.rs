@@ -77,6 +77,9 @@ const EXAMPLES: [(&str, &str); 17] = [
     ("17_gamer.lua", include_str!("../scripts/17_gamer.lua")),
 ];
 
+const LOCK_CAPS: Rgb = [255, 140, 0];
+const LOCK_NUM: Rgb = [0, 200, 255];
+
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
 
 /// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
@@ -203,6 +206,7 @@ struct Studio {
     auto: Option<(usize, Instant)>,
     mods: Modifiers,
     status: String,
+    locks: (bool, bool),               // zuletzt gelesener Zustand von Caps und Num (nur gepflegt, solange die Anzeige an ist)
     toast: Option<(String, Instant)>,   // Hinweis unten, verschwindet nach ein paar Sekunden (statt fester Statusleiste)
     toast_src: String,
     upd: updater::Shared,
@@ -263,7 +267,7 @@ impl Studio {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, dbg: Default::default(), cands: vec![], others: vec![], gsel: 0, gscan: None, gpoll: None, gdown: Default::default(), gmouse: [false; 5], gmodels: generic::load_models(), gswap: false, layout: layout::build(Proto::Sino),
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
-            menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(), toast: None, toast_src: String::new(),
+            menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(), locks: (false, false), toast: None, toast_src: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
             scripts: vec![], script: None, poller: None, smodal: false, amine: false, rname: None, sdel: None, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), apick: 0, acol: false, aload: false, alib: vec![], last_tick: Instant::now(), last_check: Instant::now(),
             set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], only_free: true, last_key: (String::new(), true), macros: vec![], fid: None, ftext: String::new(),
@@ -423,6 +427,7 @@ impl Studio {
         if let Some(sc) = &self.script { // Skript hat Vorrang vor gemalten Farben
             let io = sc.io.borrow();
             for k in &self.layout.keys { if let Some(&s) = self.map.get(k.id) { f[s] = io.frame.get(k.id).copied().unwrap_or([0; 3]); } }
+            self.lock_overlay(&mut f);
             return f;
         }
         for k in &self.layout.keys {
@@ -430,7 +435,15 @@ impl Studio {
                 f[s] = match self.rainbow { Some(t) => hsv((t + k.x / self.layout.w).fract()), None => self.colors[s] };
             }
         }
+        self.lock_overlay(&mut f);
         f
+    }
+
+    /// Caps/Num: die Taste leuchtet in fester Farbe, solange die Feststellung aktiv ist (liegt ueber Farben und Animationen).
+    fn lock_overlay(&self, f: &mut [Rgb]) {
+        for (id, on, col) in [("capslock", self.set.lock_caps && self.locks.0, LOCK_CAPS), ("numlock", self.set.lock_num && self.locks.1, LOCK_NUM)] {
+            if on { if let Some(&s) = self.map.get(id) { f[s] = col; } }
+        }
     }
 
     fn push(&self) {
@@ -448,6 +461,10 @@ impl Studio {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let mut dirty = self.script_tick();
+        if self.set.lock_caps || self.set.lock_num { // nur dann lesen (billig: zwei Abfragen pro Takt)
+            let l = keys::locks();
+            if l != self.locks { self.locks = l; self.push(); dirty = true; }
+        }
         if self.status != self.toast_src {
             self.toast_src = self.status.clone();
             self.toast = (!self.status.is_empty()).then(|| (self.status.clone(), Instant::now()));

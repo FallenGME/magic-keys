@@ -311,6 +311,17 @@ impl Studio {
             out = out.child(caps);
         }
         if !mouse {
+            let tog = |id: &'static str, label: &str, on: bool, cx: &mut Context<Self>, f: fn(&mut store::Settings) -> &mut bool| {
+                self.btn(id, label, on).on_click(cx.listener(move |t, _, _, cx| {
+                    { let v = f(&mut t.set); *v = !*v; }
+                    t.locks = keys::locks(); t.save_settings(); t.push(); cx.notify();
+                }))
+            };
+            out = out.child(card("Lock-Anzeige").child(div().text_size(sp(12.)).text_color(rgb(MUTED))
+                    .child("Die Taste leuchtet in fester Farbe, solange sie eingerastet ist – auch über Farben und Animationen. Caps orange, Num blau."))
+                .child(div().flex().gap_2()
+                    .child(tog("lockc", if self.set.lock_caps { "Caps Lock: an" } else { "Caps Lock: aus" }, self.set.lock_caps, cx, |s| &mut s.lock_caps))
+                    .child(tog("lockn", if self.set.lock_num { "Num Lock: an" } else { "Num Lock: aus" }, self.set.lock_num, cx, |s| &mut s.lock_num))));
             out = out.child(card("LED-Positionen").child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Prüft, ob jede Taste die richtige LED ansteuert, und korrigiert die Zuordnung."))
                 .child(div().flex().child(self.btn("check", "LED-Positionen prüfen", false).on_click(cx.listener(|t, _, _, cx| { t.modal = true; t.sel = None; cx.notify(); })))));
         }

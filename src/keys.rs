@@ -38,12 +38,19 @@ pub fn vk_of(id: &str) -> Option<u32> { table().into_iter().find(|(_, n)| n == i
 
 pub struct Poller { stop: Arc<AtomicBool>, pub events: Arc<Mutex<Vec<(String, bool)>>> }
 
+/// Namen der Maustasten im Poller (nur mit `start_with_mouse`).
+pub const MOUSE_IDS: [&str; 2] = ["maus_links", "maus_rechts"];
+
 impl Poller {
-    pub fn start() -> Poller {
+    pub fn start() -> Poller { Self::spawn(false) }
+    /// Wie `start`, meldet zusaetzlich linke und rechte Maustaste (fuer Animationen).
+    pub fn start_with_mouse() -> Poller { Self::spawn(true) }
+    fn spawn(mouse: bool) -> Poller {
         let (stop, events) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Vec::new())));
         let (s, ev) = (stop.clone(), events.clone());
         std::thread::spawn(move || {
-            let keys = table();
+            let mut keys = table();
+            if mouse { keys.push((0x01, MOUSE_IDS[0].into())); keys.push((0x02, MOUSE_IDS[1].into())); }
             let mut was = vec![false; keys.len()];
             while !s.load(Relaxed) {
                 for (i, (vk, id)) in keys.iter().enumerate() {

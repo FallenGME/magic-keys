@@ -56,7 +56,7 @@ fn data_path(name: &str) -> String {
     dir.join(name).to_string_lossy().into_owned()
 }
 
-const EXAMPLES: [(&str, &str); 16] = [
+const EXAMPLES: [(&str, &str); 17] = [
     ("01_klick_welle.lua", include_str!("../scripts/01_klick_welle.lua")),
     ("02_reaktiv.lua", include_str!("../scripts/02_reaktiv.lua")),
     ("03_regenbogen_welle.lua", include_str!("../scripts/03_regenbogen_welle.lua")),
@@ -73,12 +73,19 @@ const EXAMPLES: [(&str, &str); 16] = [
     ("14_batman.lua", include_str!("../scripts/14_batman.lua")),
     ("15_matrix.lua", include_str!("../scripts/15_matrix.lua")),
     ("16_lightning_strike.lua", include_str!("../scripts/16_lightning_strike.lua")),
+    ("17_gamer.lua", include_str!("../scripts/17_gamer.lua")),
 ];
 
 fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _ = std::fs::create_dir_all(&d); d }
 
 /// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
 const LEGACY: &[(&str, &str)] = &[
+    // v0.3.9: Engine ohne eigene Maus-Leuchtflaechen und Mausklicks
+    ("01_klick_welle.lua", "6b1f9e6d583c3d896b06a1dad69e3e2f9994693f06c2ce0a25fbfb570953cd55"),
+    ("02_reaktiv.lua", "32ddc2dad28a5e78ed5204f7d4ca77cb1b00ef85e9942e6fcc675a242ae9c385"),
+    ("03_regenbogen_welle.lua", "f5600af0ad6948fb47dfa09898e83d9491fc6e2926b980db0226c9ed5fa4ee2f"),
+    ("04_atmen.lua", "47768a2d9112bdda70aa4e1f6daaafbfbd3446a3d740ca622ed9740657997a26"),
+    ("05_deutschland.lua", "81115e5e4a3572ed220963a30ad74d58af7d6519bde6a7faecff4092ad2f6c79"),
     // v0.3.5: Chroma-Effekte mit doppelten Ebenen (Regionen zweier Tastaturen, eine davon verschoben)
     ("06_clix_mini.lua", "116dd0bd556caf52cc58256fba361c3cb280968982c48292aef03c7186511c23"),
     ("07_aurora_borealis.lua", "c56126597bd5231822b098bc7e4cee87a0a79fcf5fc880ea80689dbf45ac4da4"),
@@ -189,6 +196,8 @@ struct Studio {
     auto: Option<(usize, Instant)>,
     mods: Modifiers,
     status: String,
+    toast: Option<(String, Instant)>,   // Hinweis unten, verschwindet nach ein paar Sekunden (statt fester Statusleiste)
+    toast_src: String,
     upd: updater::Shared,
     upd_seen: updater::State,
     scripts: Vec<PathBuf>,
@@ -247,7 +256,7 @@ impl Studio {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, dbg: Default::default(), cands: vec![], others: vec![], gsel: 0, gscan: None, gpoll: None, gdown: Default::default(), gmouse: [false; 5], gmodels: generic::load_models(), gswap: false, layout: layout::build(Proto::Sino),
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
-            menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(),
+            menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(), toast: None, toast_src: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
             scripts: vec![], script: None, poller: None, smodal: false, amine: false, rname: None, sdel: None, smsg: (String::new(), false), amodal: false, alayers: vec![], asel: 0, aname: String::new(), amsg: (String::new(), false), apick: 0, acol: false, aload: false, alib: vec![], last_tick: Instant::now(), last_check: Instant::now(),
             set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], only_free: true, last_key: (String::new(), true), macros: vec![], fid: None, ftext: String::new(),
@@ -385,6 +394,7 @@ impl Studio {
         self.others = others;
         if self.page == 4 { if self.gsel < self.others.len() { let i = self.gsel; let sect = self.sect; self.gen_open(i); self.sect = sect; } else { self.page = 0; } }
         self.status = msg.join("  ·  ");
+        self.toast_src = self.status.clone(); // Verbindungsstand zeigt Home, keine Einblendung
         self.push();
     }
 
@@ -431,6 +441,12 @@ impl Studio {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let mut dirty = self.script_tick();
+        if self.status != self.toast_src {
+            self.toast_src = self.status.clone();
+            self.toast = (!self.status.is_empty()).then(|| (self.status.clone(), Instant::now()));
+            dirty = true;
+        }
+        if self.toast.as_ref().is_some_and(|(_, t0)| t0.elapsed() > Duration::from_secs(4)) { self.toast = None; dirty = true; }
         if let Some(t) = self.rainbow.as_mut() { *t = (*t + 0.002).fract(); self.push(); dirty = true; }
         if let Some((s, t0)) = self.auto { if t0.elapsed() > Duration::from_millis(3000) { self.auto_next(s); dirty = true; } }
         if self.kb.as_ref().is_some_and(|k| k.dead.load(std::sync::atomic::Ordering::Relaxed)) {
@@ -489,7 +505,7 @@ impl Studio {
                         self.smsg = (String::new(), false); // "Läuft: …" steht schon oben im Animation-Tab
                         self.rainbow = None;
                         self.last_tick = Instant::now();
-                        self.poller = Some(keys::Poller::start());
+                        self.poller = Some(keys::Poller::start_with_mouse());
                         self.script = Some(sc);
                     }
                     Err(e) => self.smsg = (e, true),
@@ -514,8 +530,13 @@ impl Studio {
         let mut err = None;
         if let Some(p) = &self.poller {
             for (k, down) in p.drain() {
-                { let mut io = sc.io.borrow_mut(); if down { io.down.insert(k.clone()); } else { io.down.remove(&k); } }
-                if let Err(e) = sc.call(if down { "on_key_down" } else { "on_key_up" }, k) { err = Some(e); break; }
+                let r = if let Some(n) = keys::MOUSE_IDS.iter().position(|m| *m == k) {
+                    sc.call(if down { "on_mouse_down" } else { "on_mouse_up" }, n + 1) // fehlt in aelteren Skripten: nichts passiert
+                } else {
+                    { let mut io = sc.io.borrow_mut(); if down { io.down.insert(k.clone()); } else { io.down.remove(&k); } }
+                    sc.call(if down { "on_key_down" } else { "on_key_up" }, k)
+                };
+                if let Err(e) = r { err = Some(e); break; }
             }
         }
         if err.is_none() { if let Err(e) = sc.call("on_tick", dt) { err = Some(e); } }
@@ -1054,7 +1075,8 @@ impl Render for Studio {
                 (4, _, _) if self.gsel < self.others.len() => self.device_page(cx, false),
                 _ => self.home(cx),
             })
-            .child(div().px_5().py_2().border_t_1().border_color(rgb(LINE)).text_size(sp(12.)).text_color(rgb(MUTED)).child(self.status.clone()))
+            .when_some(self.toast.as_ref().map(|t| t.0.clone()), |d, msg| d.child(div().absolute().bottom(sp(18.)).left_0().right_0().flex().justify_center()
+                .child(div().px_4().py_2().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).text_size(sp(12.)).text_color(rgb(TEXT)).child(msg))))
             .when(self.menu, |d| d.child(self.menu_panel(cx)))
             .when(self.modal, |d| d.child(self.modal_panel(cx)))
             .when(self.pmodal, |d| d.child(self.profiles_panel(cx)))

@@ -6,6 +6,10 @@ local pressed = {}
 local released = {}
 local held = {}
 local mkeys = nil                    -- Tasten, deren Farbe die Maus uebernimmt (Mitte = Mausrad, rechts = Logo)
+-- Die Maus als eigene Leuchtflaechen rechts neben der Tastatur. Nennt eine Ebene sie in ihren Tasten, faerben die
+-- Ebenen die Maus direkt (sonst uebernimmt sie zwei Tastenfarben). Linksklick = maus_rad, Rechtsklick = maus_logo.
+local MAUS = { 'maus_rad', 'maus_logo' }
+local mdirect = false
 
 local function lerp(a, b, k) return a + (b - a) * k end
 
@@ -86,20 +90,28 @@ local function init()
   ids = leds.keys()
   W, H = leds.size(); W = math.max(W, 1); H = math.max(H, 1)
   for _, k in ipairs(ids) do local x, y = leds.pos(k); pos[k] = { x, y } end
+  pos.maus_rad, pos.maus_logo = { W + 1.6, H * 0.4 }, { W + 1.6, H * 0.4 + 1.4 }
+  for _, L in ipairs(LAYERS) do
+    for _, k in ipairs(L.keys or {}) do if k == MAUS[1] or k == MAUS[2] then mdirect = true end end
+  end
   for i, L in ipairs(LAYERS) do state[i] = { age = {}, rings = {}, stars = {}, acc = 0, on = {}, solid = {}, started = false } end
 end
 
 function on_key_down(key)
-  if not ids then return end
+  if not ids or not pos[key] then return end -- Taste gibt es auf dieser Tastatur nicht (z. B. Ziffernblock)
   pressed[#pressed + 1] = key
   held[key] = true
 end
 
 function on_key_up(key)
-  if not ids then return end
+  if not ids or not pos[key] then return end
   released[#released + 1] = key
   held[key] = nil
 end
+
+-- Maustasten (1 = links, 2 = rechts) wirken wie ein Druck auf die passende Leuchtflaeche der Maus
+function on_mouse_down(n) if MAUS[n] then on_key_down(MAUS[n]) end end
+function on_mouse_up(n) if MAUS[n] then on_key_up(MAUS[n]) end end
 
 -- Ereignis-Ebenen: welche Tasten leuchten, wenn "key" der Ausloeser ist
 local function targets(L, key)
@@ -301,7 +313,7 @@ function on_tick(dt)
           if L.fx == 'reactive' then
             if inlayer(L, k) then st.age[k] = 0 end
           else
-            st.rings[#st.rings + 1] = { x = pos[k][1], y = pos[k][2], r = 0, max = W + math.max(1.5, L.width / 100 * 2.5) }
+            st.rings[#st.rings + 1] = { x = pos[k][1], y = pos[k][2], r = 0, max = W + 3 + math.max(1.5, L.width / 100 * 2.5) }
           end
         end
       end
@@ -311,7 +323,7 @@ function on_tick(dt)
   end
   pressed = {}
   released = {}
-  for _, key in ipairs(ids) do
+  local function blend(key)
     local r, g, b = 0, 0, 0
     for i, L in ipairs(LAYERS) do
       if inlayer(L, key) then
@@ -322,12 +334,18 @@ function on_tick(dt)
         end
       end
     end
+    return r, g, b
+  end
+  for _, key in ipairs(ids) do
+    local r, g, b = blend(key)
     leds.set(key, r, g, b)
     if mkeys and (key == mkeys[1] or key == mkeys[2]) then mkeys[key] = { r, g, b } end
   end
   -- Maus zeigt dieselbe Animation: Mausrad = Farbe der Tastaturmitte, Logo = Farbe rechts
   if mouse and mouse.set then
-    if not mkeys then
+    if mdirect then
+      for n = 1, 2 do mouse.set(n, blend(MAUS[n])) end
+    elseif not mkeys then
       local function nearest(fx, fy)
         local best, bd = nil, 1e9
         for _, k in ipairs(ids) do

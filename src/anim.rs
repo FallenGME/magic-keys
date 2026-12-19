@@ -50,7 +50,15 @@ pub fn fx_color_hint(fx: &str) -> &'static str {
 
 /// Einzeilige Zusammenfassung einer Ebene fuer die Ebenenliste.
 pub fn summary(l: &Layer) -> String {
-    let keys = match &l.keys { None => "alle Tasten".to_string(), Some(v) if v.is_empty() => "keine Tasten".into(), Some(v) if v.len() == 1 => "1 Taste".into(), Some(v) => format!("{} Tasten", v.len()) };
+    let keys = match &l.keys {
+        None => "alle Tasten".to_string(),
+        Some(v) => {
+            let maus = v.iter().any(|k| k.starts_with("maus_"));
+            let n = v.iter().filter(|k| !k.starts_with("maus_")).count();
+            let t = match n { 0 if maus => String::new(), 0 => "keine Tasten".into(), 1 => "1 Taste".into(), n => format!("{n} Tasten") };
+            match (maus, t.is_empty()) { (true, true) => "Maus".into(), (true, false) => format!("{t} + Maus"), _ => t }
+        }
+    };
     let name = |list: &[(&str, &'static str)], v: &str| list.iter().find(|x| x.0 == v).map_or("", |x| x.1);
     let when = match l.fx.as_str() {
         "event" => format!("{} → {}", name(&TRIGGERS, &l.trigger), name(&TARGETS, &l.target)),
@@ -187,6 +195,28 @@ pub fn builtin_presets() -> Vec<(&'static str, &'static str, Vec<Layer>)> {
             l("event", &|x| { x.trigger = "keydown".into(); x.target = "near".into(); x.mode = "fade".into(); x.dur = "short".into(); x.alpha = 70; x.cols = vec![white]; }),
             l("event", &|x| { x.trigger = "hold".into(); x.target = "self".into(); x.mode = "fade".into(); x.dur = "short".into(); x.cols = vec![white]; }),
         ]),
+        ("17_gamer.lua", "Gamer: WASD glüht wie Lava, Spieltasten leuchten cyan, die Maus macht mit – jeder Druck und Klick blitzt auf und schickt eine Welle los.", {
+            let ks = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            let wasd = ["w", "a", "s", "d"];
+            let maus = ["maus_rad", "maus_logo"];
+            let spiel = ["q", "e", "r", "f", "g", "1", "2", "3", "4", "5", "tab", "lshift", "lctrl", "space", "escape"];
+            let alle: Vec<&str> = wasd.iter().chain(&maus).chain(&spiel).copied().collect();
+            vec![
+                // dunkler, langsam ziehender Grund, damit die markierten Tasten herausstechen
+                l("wave", &|x| { x.speed = 3; x.width = 220; x.angle = 20; x.cols = vec![[18, 0, 45, 100], [0, 12, 40, 100], [18, 0, 45, 100]]; }),
+                // jeder Tastendruck (und Klick) schickt einen glimmenden Ring ueber die Tastatur
+                l("ripple", &|x| { x.speed = 22; x.width = 140; x.cols = vec![[255, 70, 0, 80], [255, 0, 80, 0]]; }),
+                l("static", &|x| { x.keys = ks(&spiel); x.cols = vec![[0, 150, 255, 100]]; }),
+                l("breathing", &|x| { x.keys = ks(&spiel); x.speed = 8; x.alpha = 45; x.cols = vec![[180, 240, 255, 100]]; }),
+                // Lava: Rot-Orange laeuft ueber WASD und die Maus
+                l("wave", &|x| { x.keys = ks(&wasd.iter().chain(&maus).copied().collect::<Vec<_>>()); x.speed = 12; x.width = 45; x.angle = 0;
+                    x.cols = vec![[255, 0, 20, 100], [255, 110, 0, 100], [255, 0, 60, 100], [255, 0, 20, 100]]; }),
+                // gehaltene Taste/Maustaste wird heller, jeder Druck blitzt weiss auf
+                l("event", &|x| { x.keys = ks(&alle); x.trigger = "hold".into(); x.target = "self".into(); x.alpha = 40; x.cols = vec![white]; }),
+                l("event", &|x| { x.keys = ks(&alle); x.start = "onselectedkeypress".into(); x.trigger = "keydown".into(); x.target = "self".into();
+                    x.dur = "short".into(); x.cols = vec![white, [255, 200, 120, 0]]; }),
+            ]
+        }),
     ]
 }
 
@@ -287,7 +317,7 @@ mod tests {
     fn mitgelieferte_presets_sind_aktuell() {
         let files = [include_str!("../scripts/01_klick_welle.lua"), include_str!("../scripts/02_reaktiv.lua"),
                      include_str!("../scripts/03_regenbogen_welle.lua"), include_str!("../scripts/04_atmen.lua"),
-                     include_str!("../scripts/05_deutschland.lua")];
+                     include_str!("../scripts/05_deutschland.lua"), include_str!("../scripts/17_gamer.lua")];
         for ((_, head, ls), src) in builtin_presets().iter().zip(files) {
             assert_eq!(src.replace("\r\n", "\n"), generate_named(head, ls).replace("\r\n", "\n"), "scripts neu erzeugen: presets_schreiben");
             assert_eq!(parse(src).unwrap().len(), ls.len());
@@ -308,6 +338,14 @@ mod tests {
             for _ in 0..30 { sc.call("on_tick", 0.05).unwrap(); }
             let m = sc.io.borrow().mouse;
             if f == "05_deutschland.lua" { assert!(m[0][0] > 200 && m[0][2] < 50, "{f}: Mausrad {m:?}"); } // Mitte = rot
+            if f == "17_gamer.lua" {
+                assert!(m[0][0] > 200 && m[0][2] < 120, "{f}: Mausrad soll Lava zeigen {m:?}");
+                sc.call("on_mouse_down", 1).unwrap();
+                sc.call("on_tick", 0.02).unwrap();
+                let w = sc.io.borrow().mouse;
+                assert!(w[0].iter().all(|c| *c > 200), "{f}: Linksklick soll das Mausrad aufblitzen lassen {w:?}");
+                assert!(w[1][2] < 120, "{f}: Logo bleibt beim Linksklick Lava {w:?}");
+            }
             if f != "01_klick_welle.lua" { assert_ne!(m, [[0; 3]; 2], "{f}: Maus bleibt dunkel"); }
         }
         let _ = std::fs::remove_dir_all(dir);

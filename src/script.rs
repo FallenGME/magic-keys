@@ -192,6 +192,14 @@ impl Script {
         }
     }
 
+    /// Nur fuer Tests: feste Frequenzbaender statt echtem Loopback.
+    #[cfg(test)]
+    pub fn fake_audio(&self, bands: Vec<f32>) {
+        self.audio_failed.set(true);
+        let mut io = self.io.borrow_mut();
+        io.want_audio = true; io.audio_ok = true; io.audio_bands = bands;
+    }
+
     pub fn changed(&self) -> bool {
         std::fs::metadata(&self.path).and_then(|m| m.modified()).ok() != self.mtime
     }

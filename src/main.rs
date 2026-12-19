@@ -57,7 +57,7 @@ fn data_path(name: &str) -> String {
     dir.join(name).to_string_lossy().into_owned()
 }
 
-const EXAMPLES: [(&str, &str); 17] = [
+const EXAMPLES: [(&str, &str); 18] = [
     ("01_klick_welle.lua", include_str!("../scripts/01_klick_welle.lua")),
     ("02_reaktiv.lua", include_str!("../scripts/02_reaktiv.lua")),
     ("03_regenbogen_welle.lua", include_str!("../scripts/03_regenbogen_welle.lua")),
@@ -75,6 +75,7 @@ const EXAMPLES: [(&str, &str); 17] = [
     ("15_matrix.lua", include_str!("../scripts/15_matrix.lua")),
     ("16_lightning_strike.lua", include_str!("../scripts/16_lightning_strike.lua")),
     ("17_gamer.lua", include_str!("../scripts/17_gamer.lua")),
+    ("18_musik_wellen.lua", include_str!("../scripts/18_musik_wellen.lua")),
 ];
 
 const LOCK_CAPS: Rgb = [255, 140, 0];
@@ -84,6 +85,13 @@ fn scripts_dir() -> PathBuf { let d = PathBuf::from(data_path("scripts")); let _
 
 /// SHA-256 frueherer, unveraendert ausgelieferter Beispiele: nur solche werden bei einem Update ersetzt.
 const LEGACY: &[(&str, &str)] = &[
+    // v0.3.12: Engine ohne Musik-Wellen
+    ("01_klick_welle.lua", "9d824553920ceeae5b16472c5d4c1608ca961dbeac8b6c1e8b74dcfeadd72c66"),
+    ("02_reaktiv.lua", "aac1bb5b66a8ec7df266af966bdb9fd590522768c68a203bc3b24b5bca971138"),
+    ("03_regenbogen_welle.lua", "62fedd7032a58c92f0c55bf4e3897668b85ab881c5313e3dc4ae3a48f8866607"),
+    ("04_atmen.lua", "1f89734b16a348552217e284d96d1cd9e719735c7e7ed04c176731ebc4420114"),
+    ("05_deutschland.lua", "1eb65a6d5c1be8d8ed3fc20c45a232a3c903e9a1816c75509f3b7bd8a43ebe69"),
+    ("17_gamer.lua", "772bb963124d48399fa6a7b487713ba247bcece0862d11b61312cc4543b3c6b3"),
     // v0.3.9: Engine ohne eigene Maus-Leuchtflaechen und Mausklicks
     ("01_klick_welle.lua", "6b1f9e6d583c3d896b06a1dad69e3e2f9994693f06c2ce0a25fbfb570953cd55"),
     ("02_reaktiv.lua", "32ddc2dad28a5e78ed5204f7d4ca77cb1b00ef85e9942e6fcc675a242ae9c385"),

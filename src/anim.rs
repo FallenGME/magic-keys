@@ -3,8 +3,8 @@ use mlua::{Lua, LuaOptions, StdLib, Table};
 
 const ENGINE: &str = include_str!("../scripts/engine.lua.txt");
 
-pub const EFFECTS: [(&str, &str); 10] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
-    ("colorwheel", "Farbrad"), ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne"), ("audiometer", "Audio-Pegel"), ("event", "Ereignis")];
+pub const EFFECTS: [(&str, &str); 11] = [("static", "Statisch"), ("breathing", "Atmen"), ("spectrum", "Spektrum"), ("wave", "Welle"),
+    ("colorwheel", "Farbrad"), ("reactive", "Reaktiv"), ("ripple", "Ring"), ("starlight", "Sterne"), ("audiometer", "Audio-Pegel"), ("musicwave", "Musik-Wellen"), ("event", "Ereignis")];
 
 /// Effekte, die sofort laufen oder erst per Tastendruck starten koennen (und dann optional nur einmal ablaufen).
 pub fn gated_fx(fx: &str) -> bool { matches!(fx, "static" | "breathing" | "spectrum" | "wave" | "colorwheel" | "starlight" | "audiometer") }
@@ -29,6 +29,7 @@ pub fn fx_desc(fx: &str) -> &'static str {
         "ripple" => "Von der gedrückten Taste läuft ein Ring nach außen.",
         "starlight" => "Zufällige Tasten funkeln kurz auf.",
         "audiometer" => "Zeigt die Lautstärke des PC-Tons als Balken.",
+        "musicwave" => "Wellen zur Musik: Bässe große, Höhen feine schnelle Wellen.",
         "event" => "Eigene Regel: Wenn etwas passiert, leuchten bestimmte Tasten.",
         _ => "",
     }
@@ -44,6 +45,7 @@ pub fn fx_color_hint(fx: &str) -> &'static str {
         "reactive" | "ripple" | "event" => "Erste Farbe beim Drücken, letzte beim Ausklingen. „Durchsichtig“ blendet aus.",
         "starlight" => "Jeder Stern bekommt eine Mischung dieser Farben.",
         "audiometer" => "Von unten (leise) nach oben (laut).",
+        "musicwave" => "Erste Farbe = Bässe, mittlere = Mitten, letzte = Höhen.",
         _ => "",
     }
 }
@@ -117,27 +119,29 @@ impl Layer {
             "reactive" => vec![[255, 255, 255, 100], [255, 64, 0, 0]],
             "ripple" => vec![[255, 255, 255, 100], [0, 128, 255, 0]],
             "audiometer" => vec![[0, 40, 255, 100], [160, 0, 255, 100], [255, 255, 255, 100]],
+            "musicwave" => vec![[255, 0, 110, 100], [150, 0, 255, 100], [0, 220, 255, 100]],
             _ => vec![[255, 255, 255, 100]],
         };
-        Layer { fx: fx.into(), alpha: 100, start: if fx == "ripple" || fx == "event" { "onkeypress" } else { "auto" }.into(), angle: 0,
-            speed: if fx == "ripple" { 20 } else { 5 }, width: if fx == "ripple" { 300 } else { 100 }, split: false, dur: "medium".into(),
+        Layer { fx: fx.into(), alpha: 100, start: if fx == "ripple" || fx == "event" { "onkeypress" } else { "auto" }.into(), angle: if fx == "musicwave" { 270 } else { 0 },
+            speed: if fx == "ripple" || fx == "musicwave" { 20 } else { 5 }, width: if fx == "ripple" { 300 } else { 100 }, split: fx == "musicwave", dur: "medium".into(),
             density: 10, boost: 1.0, cols, stops: None, keys: None, ci: 0, once: false, pause: 0, fit: false, center: None,
             trigger: "keydown".into(), target: "self".into(), mode: "fade".into(), every: 3 }
     }
 
     pub fn uses(&self, what: &str) -> bool {
         match what {
-            "speed" => matches!(self.fx.as_str(), "spectrum" | "wave" | "ripple" | "breathing" | "colorwheel"),
+            "speed" => matches!(self.fx.as_str(), "spectrum" | "wave" | "ripple" | "breathing" | "colorwheel" | "musicwave"),
             "launch" => gated_fx(&self.fx),
             "once" => gated_fx(&self.fx) && self.start != "auto",
-            "width" => matches!(self.fx.as_str(), "wave" | "ripple"),
-            "angle" | "split" => self.fx == "wave",
+            "width" => matches!(self.fx.as_str(), "wave" | "ripple" | "musicwave"),
+            "angle" => self.fx == "wave" || (self.fx == "musicwave" && !self.split),
+            "split" => matches!(self.fx.as_str(), "wave" | "musicwave"),
             "pause" => self.fx == "wave" && self.start == "auto",
             "dur" => matches!(self.fx.as_str(), "reactive" | "starlight") || (self.fx == "event" && self.mode == "fade"),
             "density" => self.fx == "starlight",
             "start" => self.fx == "ripple" || (self.fx == "event" && matches!(self.trigger.as_str(), "keydown" | "keyup" | "hold" | "toggle")),
             "event" => self.fx == "event",
-            "boost" => self.fx == "audiometer",
+            "boost" => matches!(self.fx.as_str(), "audiometer" | "musicwave"),
             _ => false,
         }
     }
@@ -194,6 +198,10 @@ pub fn builtin_presets() -> Vec<(&'static str, &'static str, Vec<Layer>)> {
                 x.stops = Some(vec![0.0, 0.32, 0.33, 0.62, 0.63, 1.0]); }),
             l("event", &|x| { x.trigger = "keydown".into(); x.target = "near".into(); x.mode = "fade".into(); x.dur = "short".into(); x.alpha = 70; x.cols = vec![white]; }),
             l("event", &|x| { x.trigger = "hold".into(); x.target = "self".into(); x.mode = "fade".into(); x.dur = "short".into(); x.cols = vec![white]; }),
+        ]),
+        ("18_musik_wellen.lua", "Musik-Wellen: Zur Musik laufen Wellen über Tastatur und Maus – Bässe große aus der Mitte, Höhen feine schnelle. Bei Stille bleibt es dunkel.", vec![
+            l("static", &|x| x.cols = vec![[6, 0, 24, 100]]),
+            l("musicwave", &|_| {}),
         ]),
         ("17_gamer.lua", "Gamer: WASD glüht wie Lava, Spieltasten leuchten cyan, die Maus macht mit – jeder Druck und Klick blitzt auf und schickt eine Welle los.", {
             let ks = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
@@ -317,7 +325,7 @@ mod tests {
     fn mitgelieferte_presets_sind_aktuell() {
         let files = [include_str!("../scripts/01_klick_welle.lua"), include_str!("../scripts/02_reaktiv.lua"),
                      include_str!("../scripts/03_regenbogen_welle.lua"), include_str!("../scripts/04_atmen.lua"),
-                     include_str!("../scripts/05_deutschland.lua"), include_str!("../scripts/17_gamer.lua")];
+                     include_str!("../scripts/05_deutschland.lua"), include_str!("../scripts/18_musik_wellen.lua"), include_str!("../scripts/17_gamer.lua")];
         for ((_, head, ls), src) in builtin_presets().iter().zip(files) {
             assert_eq!(src.replace("\r\n", "\n"), generate_named(head, ls).replace("\r\n", "\n"), "scripts neu erzeugen: presets_schreiben");
             assert_eq!(parse(src).unwrap().len(), ls.len());
@@ -348,6 +356,31 @@ mod tests {
             }
             if f != "01_klick_welle.lua" { assert_ne!(m, [[0; 3]; 2], "{f}: Maus bleibt dunkel"); }
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Echte Wellen: kuenstliche Frequenzbaender (nur im Test) lassen Basswellen aus der Mitte und Hoehenwellen laufen.
+    #[test]
+    fn musik_wellen_reagieren_auf_baender() {
+        let keys: Vec<(String, f32, f32)> = (0..60).map(|i| (format!("k{i}"), (i % 15) as f32 + 0.5, (i / 15) as f32 + 0.5)).collect();
+        let dir = std::env::temp_dir().join(format!("mk_music_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = include_str!("../scripts/18_musik_wellen.lua");
+        let p = dir.join("18.lua");
+        std::fs::write(&p, src).unwrap();
+        let sc = crate::script::Script::load(&p, &keys, (15., 4.), Default::default()).unwrap();
+        sc.call("on_start", ()).unwrap();
+        let lit = |sc: &crate::script::Script| sc.io.borrow().frame.values().filter(|c| c.iter().any(|&v| v > 40)).count();
+        // Stille: nichts ausser dem dunklen Grund
+        sc.fake_audio(vec![0.0; 32]);
+        for _ in 0..20 { sc.call("on_tick", 0.05).unwrap(); }
+        assert_eq!(lit(&sc), 0, "Stille soll ruhig bleiben");
+        // gleichmaessig lauter Ton ohne Schlag: kein Dauerfeuer ueber das Ende der Gewoehnung hinaus ist nicht noetig; ein Bass-Schlag nach Stille loest aus
+        let mut bass = vec![0.0f32; 32]; for b in bass.iter_mut().take(8) { *b = 1.0; }
+        sc.fake_audio(bass);
+        let mut max_lit = 0;
+        for _ in 0..8 { sc.call("on_tick", 0.05).unwrap(); max_lit = max_lit.max(lit(&sc)); }
+        assert!(max_lit >= 4, "Bass-Schlag soll eine Welle starten ({max_lit})");
         let _ = std::fs::remove_dir_all(dir);
     }
 

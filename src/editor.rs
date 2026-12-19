@@ -274,13 +274,18 @@ impl Studio {
             any_motion = true;
             motion = motion.child(self.slider(cx, "p_speed", "Tempo", if l.speed == 0 { "steht".into() } else { format!("{}", l.speed) }, l.speed, 0, 40, 1, |l, v| l.speed = v));
         }
+        let music = l.fx == "musicwave";
+        if music { // erst der Ursprung, dann (nur bei einer Richtung) der Kompass
+            any_motion = true;
+            motion = motion.child(self.choice(cx, "p_split", "Wellen starten", &[("true", "In der Mitte"), ("false", "An einer Kante")], if l.split { "true" } else { "false" }, |l, v| l.split = v == "true"));
+        }
         if l.uses("angle") { any_motion = true; motion = motion.child(self.direction(cx, l)); }
-        if l.uses("split") {
+        if l.uses("split") && !music {
             motion = motion.child(self.choice(cx, "p_split", "Spiegeln", &[("false", "Aus"), ("true", "Von der Mitte aus")], if l.split { "true" } else { "false" }, |l, v| l.split = v == "true"));
         }
         if l.uses("width") {
             any_motion = true;
-            let lbl = if l.fx == "ripple" { "Ringbreite" } else { "Länge des Verlaufs" };
+            let lbl = match l.fx.as_str() { "ripple" => "Ringbreite", "musicwave" => "Breite der Bass-Welle", _ => "Länge des Verlaufs" };
             motion = motion.child(self.slider(cx, "p_width", lbl, format!("{} %", l.width), l.width, 20, 600, 20, |l, v| l.width = v));
         }
         if l.uses("pause") { motion = motion.child(self.slider(cx, "p_pause", "Pause danach", if l.pause == 0 { "keine".into() } else { format!("{} s", l.pause) }, l.pause, 0, 30, 1, |l, v| l.pause = v)); }

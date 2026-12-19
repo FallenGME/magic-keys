@@ -1,0 +1,239 @@
+{
+ "hinweis": "Gerätetabelle von Magic Keys. Neue Modelle einer bekannten Familie brauchen keinen Code: Eintrag ergänzen. status: getestet (auf echter Hardware geprüft) | teilweise | ungetestet. Familien: sino (Sinowealth, Report 6), razer (Razer Chroma, Quelle OpenRazer), roccat_maus (Kone Pro Air, Direktmodus), logi_g810 (Logitech G810-Protokoll, Quelle g810-led). Logitech HID++ (z. B. G515) wird abgefragt statt gelistet.",
+ "geraete": [
+  {
+   "familie": "sino",
+   "vid": "258A",
+   "pid": "017E",
+   "name": "ISY IGK-6500",
+   "status": "getestet"
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "025D",
+   "name": "Razer Ornata V2",
+   "status": "getestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "roccat_maus",
+   "vid": "1E7D",
+   "pid": "2C8E",
+   "name": "ROCCAT Kone Pro Air (Dongle)",
+   "status": "teilweise",
+   "schnittstelle": 2,
+   "usage_page": "FF00"
+  },
+  {
+   "familie": "roccat_maus",
+   "vid": "1E7D",
+   "pid": "2C92",
+   "name": "ROCCAT Kone Pro Air (Kabel)",
+   "status": "teilweise",
+   "schnittstelle": 1,
+   "usage_page": "FF13"
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0203",
+   "name": "Razer BlackWidow Chroma",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0214",
+   "name": "Razer BlackWidow Ultimate 2016",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0221",
+   "name": "Razer BlackWidow Chroma V2",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0228",
+   "name": "Razer BlackWidow Elite",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0241",
+   "name": "Razer BlackWidow 2019",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "024E",
+   "name": "Razer BlackWidow V3",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0258",
+   "name": "Razer BlackWidow V3 Mini",
+   "status": "ungetestet",
+   "zeilen": 5,
+   "spalten": 15
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0204",
+   "name": "Razer DeathStalker Chroma",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0226",
+   "name": "Razer Huntsman Elite",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0227",
+   "name": "Razer Huntsman",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0243",
+   "name": "Razer Huntsman Tournament Edition",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0257",
+   "name": "Razer Huntsman Mini",
+   "status": "ungetestet",
+   "zeilen": 5,
+   "spalten": 15
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "0266",
+   "name": "Razer Huntsman V2 Analog",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "021F",
+   "name": "Razer Ornata Chroma",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "022A",
+   "name": "Razer Cynosa Chroma",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "razer",
+   "vid": "1532",
+   "pid": "025E",
+   "name": "Razer Cynosa V2",
+   "status": "ungetestet",
+   "zeilen": 6,
+   "spalten": 22
+  },
+  {
+   "familie": "logi_g810",
+   "vid": "046D",
+   "pid": "C330",
+   "name": "Logitech G410",
+   "status": "ungetestet"
+  },
+  {
+   "familie": "logi_g810",
+   "vid": "046D",
+   "pid": "C342",
+   "name": "Logitech G512",
+   "status": "ungetestet"
+  },
+  {
+   "familie": "logi_g810",
+   "vid": "046D",
+   "pid": "C33C",
+   "name": "Logitech G513",
+   "status": "ungetestet"
+  },
+  {
+   "familie": "logi_g810",
+   "vid": "046D",
+   "pid": "C333",
+   "name": "Logitech G610",
+   "status": "ungetestet"
+  },
+  {
+   "familie": "logi_g810",
+   "vid": "046D",
+   "pid": "C338",
+   "name": "Logitech G610",
+   "status": "ungetestet"
+  },
+  {
+   "familie": "logi_g810",
+   "vid": "046D",
+   "pid": "C331",
+   "name": "Logitech G810",
+   "status": "ungetestet"
+  },
+  {
+   "familie": "logi_g810",
+   "vid": "046D",
+   "pid": "C337",
+   "name": "Logitech G810",
+   "status": "ungetestet"
+  },
+  {
+   "familie": "logi_g810",
+   "vid": "046D",
+   "pid": "C339",
+   "name": "Logitech G PRO",
+   "status": "ungetestet"
+  }
+ ]
+}

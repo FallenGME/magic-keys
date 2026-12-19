@@ -1,6 +1,7 @@
 //! HID-Zugriff: Scan, Probe, Senden. Zwei Protokolle:
 //!  - Sinowealth (ISY IGK-6500): Report 6 (RAM-Direktmodus) + Keepalive. Report 5 wird nie angefasst.
 //!  - Razer Chroma (Ornata V2): 90-Byte-Reports, "extended matrix" (Quelle: OpenRazer), 6 Zeilen x 22 Spalten.
+use crate::devdb::{self, Family};
 use hidapi::{HidApi, HidDevice};
 use std::ffi::CString;
 use std::fmt::Write as _;
@@ -16,27 +17,7 @@ const QUERY: [u8; 8] = [0x06, 0x82, 0x01, 0x00, 0x01, 0x00, 0x06, 0x00];
 const SINOWEALTH: u16 = 0x258A;
 const RAZER: u16 = 0x1532;
 const LOGITECH: u16 = 0x046D;
-/// Logitech-Tastaturen mit dem G810-Protokoll (Quelle: g810-led): Per-Key-RGB ueber HID-Reports 0x11/0x12 auf Seite 0xFF43.
-const LOGI_KB: &[(u16, &str)] = &[(0xC330, "Logitech G410"), (0xC342, "Logitech G512"), (0xC33C, "Logitech G513"), (0xC333, "Logitech G610"),
-    (0xC338, "Logitech G610"), (0xC331, "Logitech G810"), (0xC337, "Logitech G810"), (0xC339, "Logitech G PRO")];
-const ROCCAT: u16 = 0x1E7D; // Kone Pro Air: Direktmodus, 2 LEDs (Protokoll wie in OpenRGB beschrieben)
-/// Bekannte Razer-Chroma-Tastaturen: (PID, Name, Zeilen, Spalten). Weitere Razer-Tastaturen werden automatisch erkannt (6x22 angenommen).
-/// Ornata V2 und ISY IGK-6500 wurden auf echter Hardware geprueft; alle anderen gelten als "Noch nicht getestet".
-const RAZER_KB: &[(u16, &str, u8, u8)] = &[
-    (0x0203, "Razer BlackWidow Chroma", 6, 22), (0x0214, "Razer BlackWidow Ultimate 2016", 6, 22), (0x0221, "Razer BlackWidow Chroma V2", 6, 22),
-    (0x0228, "Razer BlackWidow Elite", 6, 22), (0x0241, "Razer BlackWidow 2019", 6, 22), (0x024E, "Razer BlackWidow V3", 6, 22),
-    (0x0258, "Razer BlackWidow V3 Mini", 5, 15), (0x0204, "Razer DeathStalker Chroma", 6, 22),
-    (0x0226, "Razer Huntsman Elite", 6, 22), (0x0227, "Razer Huntsman", 6, 22), (0x0243, "Razer Huntsman Tournament Edition", 6, 22),
-    (0x0257, "Razer Huntsman Mini", 5, 15), (0x0266, "Razer Huntsman V2 Analog", 6, 22),
-    (0x021F, "Razer Ornata Chroma", 6, 22), (0x022A, "Razer Cynosa Chroma", 6, 22), (0x025E, "Razer Cynosa V2", 6, 22),
-];
 const TRANSACTION_IDS: [u8; 9] = [0x1F, 0x3F, 0xFF, 0x9F, 0x2F, 0x4F, 0x6F, 0x7F, 0x08]; // je nach Modell verschieden: beim Scan durchprobiert
-const KNOWN: &[(u16, u16, &str, Proto)] = &[
-    (0x258A, 0x017E, "ISY IGK-6500", Proto::Sino),
-    (0x1532, 0x025D, "Razer Ornata V2", Proto::Razer),
-    (0x1E7D, 0x2C8E, "ROCCAT Kone Pro Air (Dongle)", Proto::Mouse),
-    (0x1E7D, 0x2C92, "ROCCAT Kone Pro Air (Kabel)", Proto::Mouse),
-];
 pub type Rgb = [u8; 3];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -159,13 +140,13 @@ pub fn scan() -> (Vec<Candidate>, Vec<crate::generic::GDev>, String) {
     let mut logi: Vec<(u16, u16, CString)> = Vec::new(); // (pid, usage, path) der Logitech-Steuerschnittstellen
     for d in api.device_list() {
         let (vid, pid) = (d.vendor_id(), d.product_id());
-        if vid == LOGITECH && LOGI_KB.iter().any(|k| k.0 == pid) && d.usage_page() == 0xFF43 {
+        if devdb::find(Family::LogiG810, vid, pid).is_some() && d.usage_page() == 0xFF43 {
             let _ = writeln!(rep, "{:04x}:{:04x} Logitech-Steuerschnittstelle usage={:04x}/{:04x}\n    {}", vid, pid, d.usage_page(), d.usage(), d.path().to_string_lossy());
             logi.push((pid, d.usage(), d.path().to_owned()));
             continue;
         }
         // Logitech HID++ 2.0 (z. B. G515 LIGHTSPEED TKL, per Kabel oder Empfaenger): nur abfragen, ob Per-Key-Beleuchtung da ist
-        if vid == LOGITECH && d.usage_page() == 0xFF00 && d.usage() == 0x0002 && !LOGI_KB.iter().any(|k| k.0 == pid) {
+        if vid == LOGITECH && d.usage_page() == 0xFF00 && d.usage() == 0x0002 && devdb::find(Family::LogiG810, vid, pid).is_none() {
             let found = api.open_path(d.path()).ok().and_then(|h| hidpp_probe(&h));
             let _ = writeln!(rep, "{:04x}:{:04x} Logitech HID++ usage=ff00/0002 {}\n    -> {}", vid, pid, d.path().to_string_lossy(),
                 found.as_ref().map_or("keine Per-Key-Beleuchtung (0x8081) gefunden".to_string(), |(h, n)| format!("{n}: Geraet 0x{:02X}, 0x8081 an Index {}, 0x8071 an Index {} (ungetestet)", h.idx, h.perkey, h.rgb)));
@@ -188,16 +169,15 @@ pub fn scan() -> (Vec<Candidate>, Vec<crate::generic::GDev>, String) {
         let path = d.path().to_string_lossy().to_string();
         let _ = writeln!(rep, "{:04x}:{:04x} if={} usage={:04x}/{:04x} {} {}\n    {}", vid, pid, d.interface_number(),
             d.usage_page(), d.usage(), d.manufacturer_string().unwrap_or(""), d.product_string().unwrap_or(""), path);
-        let known = KNOWN.iter().find(|k| k.0 == vid && k.1 == pid);
-        let proto = match (vid, known) {
+        let entry = devdb::find_any(vid, pid);
+        let fam = entry.map(|e| e.family);
+        let proto = match (vid, fam) {
             (SINOWEALTH, _) if path.to_lowercase().contains("col06") || d.usage_page() >= 0xff00 => Proto::Sino,
-            (RAZER, _) if d.interface_number() == 2 && (known.is_some() || RAZER_KB.iter().any(|k| k.0 == pid) || is_kb.contains(&(vid, pid))) => Proto::Razer, // Steuer-Interface (wie OpenRGB); jede Razer-Tastatur wird probiert
-            (ROCCAT, Some(_)) if (pid == 0x2C8E && d.interface_number() == 2 && d.usage_page() == 0xFF00)
-                || (pid == 0x2C92 && d.interface_number() == 1 && d.usage_page() == 0xFF13) => Proto::Mouse,
+            (RAZER, _) if d.interface_number() == 2 && (fam == Some(Family::Razer) || is_kb.contains(&(vid, pid))) => Proto::Razer, // Steuer-Interface (wie OpenRGB); jede Razer-Tastatur wird probiert
+            (_, Some(Family::RoccatMouse)) if entry.is_some_and(|e| e.iface == Some(d.interface_number()) && e.usage_page == Some(d.usage_page())) => Proto::Mouse,
             _ => continue,
         };
-        let rz = RAZER_KB.iter().find(|k| k.0 == pid).filter(|_| vid == RAZER);
-        let name = known.map(|k| k.2.to_string()).or_else(|| rz.map(|k| k.1.to_string()))
+        let name = entry.map(|e| e.name.clone())
             .unwrap_or_else(|| format!("{} ({:04x}:{:04x})", d.product_string().unwrap_or(if vid == RAZER { "Razer" } else { "Sinowealth" }), vid, pid));
         let model = api.open_path(d.path()).map_err(|e| e.to_string()).and_then(|h| probe_tid(&h, proto));
         let tid = model.as_ref().map_or(0x1F, |m| m.3);
@@ -205,15 +185,16 @@ pub fn scan() -> (Vec<Candidate>, Vec<crate::generic::GDev>, String) {
         let _ = match &model { // (Mausmodelle: keine Abfrage)
             Ok((m, st, raw)) => writeln!(rep, "    -> {name}: {} Modell-/FW-Byte 0x{m:02X}{}\n       Antwort: {raw}",
                 if *st { "Protokoll antwortet exakt," } else { "antwortet ABWEICHEND (lenient-Modus)," },
-                if known.is_some() || rz.is_some() { "" } else { "  (NEU - ungetestet!)" }),
+                if entry.is_some() { "" } else { "  (NEU - ungetestet!)" }),
             Err(e) => writeln!(rep, "    -> {name}: keine Antwort ({e})"),
         };
         let (m, st) = model.map_or((None, false), |(m, st, _)| (Some(m), st));
-        let status = match (vid, pid) { (RAZER, 0x025D) | (0x258A, 0x017E) => "Unterstützt", (ROCCAT, _) => "Teilweise getestet", _ => "Noch nicht getestet" };
-        let (rows, cols) = rz.map_or((6, 22), |k| (k.2, k.3));
-        cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: known.is_some() || rz.is_some(), key: (vid, pid), status, tid, rows, cols, path2: None, hidpp: None });
+        let status = entry.map_or("Noch nicht getestet", |e| e.status);
+        let (rows, cols) = entry.filter(|e| e.family == Family::Razer).map_or((6, 22), |e| (e.rows, e.cols));
+        cands.push(Candidate { path: d.path().to_owned(), name, proto, model: m, strict: st, known: entry.is_some(), key: (vid, pid), status, tid, rows, cols, path2: None, hidpp: None });
     }
-    for (pid, name) in LOGI_KB {
+    for e in devdb::of_family(Family::LogiG810) {
+        let (pid, name) = (&e.pid, &e.name);
         let mine: Vec<&(u16, u16, CString)> = logi.iter().filter(|l| l.0 == *pid).collect();
         // 0x0604 = Reports 0x12 (Tasten), 0x0602 = Reports 0x11 (Commit); ist nur eine Schnittstelle da, geht beides darueber
         let keys = mine.iter().find(|l| l.1 == 0x0604).or(mine.first());
@@ -221,8 +202,8 @@ pub fn scan() -> (Vec<Candidate>, Vec<crate::generic::GDev>, String) {
         let Some(k) = keys else { continue };
         let ok = api.open_path(&k.2).is_ok();
         let _ = writeln!(rep, "    -> {name}: {}", if ok { "Schnittstelle laesst sich oeffnen (Protokoll ungetestet)" } else { "Schnittstelle nicht oeffenbar" });
-        cands.push(Candidate { path: k.2.clone(), name: name.to_string(), proto: Proto::Logitech, model: ok.then_some(0), strict: false, known: true, key: (LOGITECH, *pid),
-            status: "Noch nicht getestet", tid: 0, rows: 6, cols: 22, path2: ctl.map(|c| c.2.clone()), hidpp: None });
+        cands.push(Candidate { path: k.2.clone(), name: name.clone(), proto: Proto::Logitech, model: ok.then_some(0), strict: false, known: true, key: (e.vid, *pid),
+            status: e.status, tid: 0, rows: 6, cols: 22, path2: ctl.map(|c| c.2.clone()), hidpp: None });
     }
     if !cands.iter().any(|c| c.model.is_some()) {
         rep.push_str("\nKeine unterstuetzte Tastatur gefunden.\n");

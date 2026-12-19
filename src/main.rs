@@ -1,6 +1,7 @@
 //! RGB Studio - Per-Key-RGB fuer ISY IGK-6500, Razer Ornata V2 und ROCCAT Kone Pro Air (GPUI).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod anim;
+mod devdb;
 mod generic;
 mod audio;
 mod editor;
@@ -145,6 +146,12 @@ fn ensure_examples() {
         });
         if !p.exists() || outdated { let _ = std::fs::write(p, src); }
     }
+}
+
+/// Tasten zum Schreiben/Spielen: als Helligkeits-Taste ungeeignet, weil sie ueberall in Windows wirken
+/// (sonst wird z. B. mit jedem getippten X dunkler, bis alles aus ist).
+fn typing_key(id: &str) -> bool {
+    id.chars().count() == 1 || matches!(id, "space" | "enter" | "backspace" | "tab" | "capslock" | "lshift" | "rshift" | "lctrl" | "lalt" | "lwin" | "escape")
 }
 
 fn spawn_hidden(prog: &str, args: &[&str]) { let _ = std::process::Command::new(prog).args(args).creation_flags(0x0800_0000).spawn(); }
@@ -458,7 +465,7 @@ impl Studio {
         dirty |= self.dbg_tick();
         dirty |= self.gen_tick();
         for e in input::drain() {
-            self.bright = if e == input::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10) };
+            self.bright = if e == input::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10).max(10) }; // per Taste nie ganz aus
             self.status = format!("Helligkeit {} %", self.bright);
             self.push(); dirty = true;
         }
@@ -572,7 +579,7 @@ impl Studio {
     // ---------- Helligkeits-Tasten ----------
     fn load_bkeys(&mut self) {
         let v: Option<Vec<Option<String>>> = std::fs::read_to_string(data_path("helligkeit_tasten.json")).ok().and_then(|s| serde_json::from_str(&s).ok());
-        if let Some(v) = v { for i in 0..2 { if let Some(Some(id)) = v.get(i) { self.apply_bkey(i, Some(id.clone())); } } }
+        if let Some(v) = v { for i in 0..2 { if let Some(Some(id)) = v.get(i) { if !typing_key(id) { self.apply_bkey(i, Some(id.clone())); } } } }
     }
     fn apply_bkey(&mut self, which: usize, id: Option<String>) {
         input::bind(which, id.as_deref().and_then(keys::vk_of).unwrap_or(0));
@@ -582,6 +589,7 @@ impl Studio {
         let Some(which) = self.bsel.take() else { return };
         self.just_bound = true;
         if keys::vk_of(id).is_none() { self.status = "Diese Taste ist für Windows nicht erkennbar (z. B. Fn) – bitte eine andere wählen".into(); return; }
+        if typing_key(id) { self.status = "Diese Taste brauchst du zum Schreiben oder Spielen – nimm z. B. Pause, Rollen, F-Tasten oder den Ziffernblock".into(); return; }
         let other = self.bkeys[1 - which].clone();
         if other.as_deref() == Some(id) { self.status = "Heller und dunkler brauchen verschiedene Tasten".into(); return; }
         self.apply_bkey(which, Some(id.to_string()));

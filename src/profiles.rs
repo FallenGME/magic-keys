@@ -45,7 +45,7 @@ impl Studio {
 
     pub fn apply_profile(&mut self, p: &Profile) {
         self.set.active = p.name.clone();
-        self.bright = p.bright;
+        self.bright = if p.bright == 0 { 100 } else { p.bright }; // 0 % gespeichert = alles dunkel und wirkt kaputt; ausschalten geht ueber „Alle aus“
         self.rainbow = None;
         let compatible = p.proto.is_empty() || p.proto == proto_id(self.proto);
         if compatible {

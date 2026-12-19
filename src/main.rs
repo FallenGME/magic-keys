@@ -145,6 +145,8 @@ fn hex(c: u32) -> Rgb { [(c >> 16) as u8, (c >> 8) as u8, c as u8] }
 fn rgb_u(c: Rgb) -> u32 { ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32 }
 /// Mischung: t = Anteil von `a`, Rest `b`.
 fn mixc(a: Rgb, b: Rgb, t: f32) -> Rgba { let m = |i: usize| (a[i] as f32 * t + b[i] as f32 * (1.0 - t)) as u8; fill([m(0), m(1), m(2)]) }
+/// Einheitliche Inhaltskarte (alle Tabs): abgerundet, dezenter Rand.
+fn ui_card() -> Div { div().flex().flex_col().gap_3().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)) }
 fn fill(c: Rgb) -> Rgba { rgb(((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32) }
 fn hsv(h: f32) -> Rgb {
     let f = |n: f32| { let k = (n + h * 6.0) % 6.0; ((1.0 - k.min(4.0 - k).clamp(0.0, 1.0)) * 255.0) as u8 };
@@ -703,11 +705,12 @@ impl Studio {
                 .hover(move |s| s.bg(rgb(hot))).window_control_area(area).child(icon(glyph, 14., TEXT))
         };
         div().flex().items_center().h(sp(52.)).pl_5().border_b_1().border_color(rgb(LINE))
-            .child(div().flex().items_center().gap_3().h_full().flex_1().window_control_area(WindowControlArea::Drag)
-                .child(div().text_size(sp(17.)).font_weight(FontWeight::BOLD).child("Magic Keys"))
-                .child(div().id("tabhome").h_full().px_3().flex().items_center().cursor_pointer().text_size(sp(14.)).text_color(rgb(if self.page == 0 { 0xffffff } else { MUTED }))
+            .child(div().h_full().flex().items_center().pr_3().window_control_area(WindowControlArea::Drag)
+                .child(div().text_size(sp(17.)).font_weight(FontWeight::BOLD).child("Magic Keys")))
+            .child(div().id("tabhome").h_full().px_3().flex().items_center().cursor_pointer().text_size(sp(14.)).text_color(rgb(if self.page == 0 { 0xffffff } else { MUTED }))
                     .border_b_2().border_color(rgb(if self.page == 0 { 0xffffff } else { BG })).hover(|s| s.text_color(rgb(0xffffff))).child("Home")
-                    .on_click(cx.listener(|t, _, _, cx| { t.page = 0; t.menu = false; cx.notify(); }))))
+                    .on_click(cx.listener(|t, _, _, cx| { t.go_home(); cx.notify(); })))
+            .child(div().h_full().flex_1().window_control_area(WindowControlArea::Drag))
             .child(div().flex().items_center().gap_3().pr_3()
                 .child(div().flex().items_center().gap_1()
                     .child(div().size(sp(8.)).rounded_full().bg(rgb(if ok { OK } else { WARN })))
@@ -777,7 +780,7 @@ impl Studio {
 
     fn controls(&self, cx: &mut Context<Self>, mouse: bool) -> Div {
         let card = |title: &str, sub: &str| -> Div {
-            div().flex().flex_col().gap_3().p_4().rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
+            ui_card().when(!mouse, |c| c.flex_1())
                 .child(div().flex().flex_col().gap_1()
                     .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
                     .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(sub.to_string())))
@@ -837,7 +840,7 @@ impl Studio {
                 .child(div().flex().gap_6().child(zone("z0", "Mausrad", 0, cx)).child(zone("z1", "Logo", 1, cx)))
                 .child(self.btn("mboth", "Beide färben", false).on_click(cx.listener(|t, _, _, cx| { t.mcolors = [t.cur; 2]; t.push(); cx.notify(); })))
         } else { div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Keine Maus verbunden") };
-        div().flex().flex_col().gap_3().p_4().w(sp(230.)).rounded_lg().bg(rgb(PANEL)).border_1().border_color(rgb(LINE))
+        ui_card().w(sp(230.))
             .child(div().text_size(sp(13.)).font_weight(FontWeight::SEMIBOLD).child(self.mouse.as_ref().map_or("Maus".to_string(), |m| m.name.clone())))
             .child(body)
     }
@@ -942,7 +945,7 @@ impl Studio {
         } else {
             head.child(self.btn("sreload", "Library wiederherstellen", false).on_click(cx.listener(|t, _, _, cx| { ensure_examples(); t.refresh_scripts(); cx.notify(); })))
         };
-        let panel = div().p_4().bg(rgb(PANEL)).flex().flex_col().gap_3()
+        let panel = ui_card()
             .child(div().flex().flex_wrap().items_center().justify_between().gap_2()
                 .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(if mine { "Meine Animationen" } else { "Animation Library" }))
                 .child(head))

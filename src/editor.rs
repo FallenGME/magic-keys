@@ -228,7 +228,7 @@ impl Studio {
         }
         let big = self.device_photo().is_some(); // Tasten waehlt man dann oben auf der grossen Tastatur
         let title = if self.aname.is_empty() { "Neue Animation".to_string() } else { format!("Meine Animation: {}", pages::preset_name(Path::new(&self.aname))) };
-        let panel = div().p_4().bg(rgb(PANEL)).flex().flex_col().gap_3()
+        let panel = ui_card()
             .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title))
             .child(div().flex().flex_wrap().gap_5().items_start()
                 .child(self.layer_list(cx)).child(self.param_panel(cx))

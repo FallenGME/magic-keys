@@ -152,9 +152,9 @@ impl Studio {
                     .child(self.btn("maddd", "Pause hinzufügen", false).on_click(cx.listener(move |t, _, _, cx| {
                         let d = t.mdelay; t.macros[mi].steps.push(Step::Delay(d)); t.rebuild_input(); t.save_active(); cx.notify(); }))));
         }
-        let panel = div().w(sp(1260.)).max_h(sp(740.)).p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
+        let panel = ui_card().occlude()
             .child(div().flex().justify_between().items_center()
-                .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Tasten & Makros"))
+                .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child("Tasten & Makros"))
                 .child(div().flex().items_center().gap_2()
                     .child(self.btn("kpause", if self.paused { "Umbelegung pausiert" } else { "Umbelegung pausieren" }, self.paused)
                         .on_click(cx.listener(|t, _, _, cx| { t.paused = !t.paused; input::set_paused(t.paused); cx.notify(); })))

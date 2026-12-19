@@ -54,6 +54,12 @@ impl Studio {
         }
     }
 
+    /// Home: offene Bereiche (Animation, Tasten) schliessen, sonst springt die Ansicht sofort zur Tastatur zurueck.
+    pub fn go_home(&mut self) {
+        self.amodal = false; self.emodal = false; self.kmodal = false; self.smodal = false; self.menu = false;
+        self.page = 0;
+    }
+
     pub fn open_sect(&mut self, n: u8) {
         self.amodal = false; self.emodal = false; self.kmodal = false; self.smodal = false; self.menu = false;
         match n {
@@ -123,7 +129,7 @@ impl Studio {
             .child(self.btn("profman", "Profile verwalten", false).on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; cx.notify(); })));
 
         let tile = |id: &'static str, title: String, sub: String, art: Div, page: u8, cx: &mut Context<Self>| {
-            div().id(id).w(sp(248.)).h(sp(248.)).p_4().flex().flex_col().gap_2().bg(rgb(PANEL)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))
+            div().id(id).w(sp(248.)).h(sp(248.)).p_4().flex().flex_col().gap_2().rounded_lg().border_1().border_color(rgb(LINE)).bg(rgb(PANEL)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))
                 .child(div().text_size(sp(13.)).font_weight(FontWeight::SEMIBOLD).child(title.to_uppercase()))
                 .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child(sub))
                 .child(div().flex_1().flex().items_center().justify_center().child(art))
@@ -147,13 +153,13 @@ impl Studio {
             grid = grid.child(tile("tg15", g.name.to_string(), format!("Noch nicht getestet · Beleuchtung {}", g15::LEVELS[g.state[0].min(2) as usize]), art, 3, cx));
         }
         if self.kb.is_none() && self.mouse.is_none() && self.g15.is_none() {
-            grid = grid.child(div().w(sp(520.)).p_5().flex().flex_col().gap_3().bg(rgb(PANEL))
+            grid = grid.child(div().w(sp(520.)).p_5().flex().flex_col().gap_3().rounded_lg().border_1().border_color(rgb(LINE)).bg(rgb(PANEL))
                 .child(div().text_size(sp(15.)).font_weight(FontWeight::SEMIBOLD).child("Kein Gerät verbunden"))
                 .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Tastatur oder Maus per USB anschließen, dann „Scannen“ klicken. Neue Geräte werden auch automatisch erkannt. Läuft Razer Synapse, Logitech G HUB oder iCUE, kann es das Gerät blockieren."))
                 .child(self.btn("hscan", "Scannen", true).on_click(cx.listener(|t, _, _, cx| { t.connect(); cx.notify(); }))));
         }
         for o in &self.others {
-            grid = grid.child(div().w(sp(248.)).h(sp(120.)).p_4().flex().flex_col().gap_1().bg(rgb(PANEL))
+            grid = grid.child(div().w(sp(248.)).h(sp(120.)).p_4().flex().flex_col().gap_1().rounded_lg().border_1().border_color(rgb(LINE)).bg(rgb(PANEL))
                 .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(o.clone()))
                 .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("Nicht unterstützt")));
         }
@@ -210,7 +216,7 @@ impl Studio {
         } else {
             let unmapped = self.layout.keys.iter().filter(|k| !k.label.is_empty() && !self.map.contains_key(k.id)).count();
             div().flex().flex_col().gap_4()
-                .child(div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL))
+                .child(ui_card()
                     .child(div().flex().items_center().justify_between()
                         .child(div().flex().items_center().gap_2()
                             .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(self.kb.as_ref().map_or(String::new(), |k| k.name.clone())))
@@ -248,7 +254,7 @@ impl Studio {
         };
         let body = match sub { 0 => self.effects_panel(cx), 1 => self.scripts_panel(cx, false), 2 => self.scripts_panel(cx, true), _ => self.editor_panel(cx) };
         div().flex().flex_col().gap_4()
-            .child(div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL))
+            .child(ui_card()
                 .child(div().flex().flex_wrap().items_center().justify_between().gap_2()
                     .child(tabs)
                     .child(div().flex().items_center().gap_2().text_size(sp(12.)).text_color(rgb(if self.script.is_some() { OK } else { MUTED }))
@@ -260,7 +266,7 @@ impl Studio {
     }
 
     fn device_settings(&self, cx: &mut Context<Self>, mouse: bool) -> Div {
-        let card = |title: &str| div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL)).child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()));
+        let card = |title: &str| ui_card().child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()));
         let mut out = div().flex().flex_col().gap_4();
         if !mouse && self.proto.full_layout() {
             let mut row = div().flex().gap_2();

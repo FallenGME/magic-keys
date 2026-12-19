@@ -80,7 +80,7 @@ impl Studio {
                 .child(self.btn("eapply", "Farbe neu anwenden", false).on_click(cx.listener(|t, _, _, cx| { t.eff_apply(); cx.notify(); })))
                 .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("(Farbwähler öffnen durch Klick auf das Farbfeld)")));
         }
-        let panel = div().p_4().bg(rgb(PANEL)).flex().flex_col().gap_3()
+        let panel = ui_card()
             .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child("Effekt wählen"))
             .child(div().flex().items_center().gap_2().child(div().size(sp(8.)).rounded_full().bg(rgb(badge.1))).child(div().text_size(sp(12.)).text_color(rgb(badge.1)).child(badge.0)))
             .child(kinds)

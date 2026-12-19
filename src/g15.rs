@@ -106,7 +106,7 @@ impl G15 {
 impl Studio {
     pub fn g15_page(&self, cx: &mut Context<Self>) -> Div {
         let Some(g) = &self.g15 else { return div() };
-        let card = |title: &str, sub: &str| div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL))
+        let card = |title: &str, sub: &str| ui_card()
             .child(div().flex().flex_col().gap_1()
                 .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
                 .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(sub.to_string())));

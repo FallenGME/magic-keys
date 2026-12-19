@@ -411,7 +411,7 @@ impl Studio {
 
     // ---------- Oberflaeche ----------
     fn dbg_card(&self, title: &str, sub: &str) -> Div {
-        div().flex().flex_col().gap_3().p_4().bg(rgb(PANEL))
+        ui_card()
             .child(div().flex().flex_col().gap_1()
                 .child(div().text_size(sp(14.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
                 .when(!sub.is_empty(), |d| d.child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(sub.to_string()))))

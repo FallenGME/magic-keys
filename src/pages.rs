@@ -126,7 +126,10 @@ impl Studio {
                     .on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; cx.notify(); }))))
             .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("Ein Profil speichert Farben, Helligkeit, Effekt, Tastenbelegung und Makros."))
             .child(tiles)
-            .child(self.btn("profman", "Profile verwalten", false).on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; cx.notify(); })));
+            .child(self.btn("profman", "Profile verwalten", false).on_click(cx.listener(|t, _, _, cx| { t.reload_profiles(); t.apps = appwatch::running(); t.pmodal = true; cx.notify(); })))
+            .child(div().h(sp(1.)).bg(rgb(LINE)))
+            .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("Ein Gerät wird nicht unterstützt? Der Bericht hilft, es einzubauen."))
+            .child(self.btn("homerep", "Gerät melden …", false).on_click(cx.listener(|t, _, _, cx| { t.page = 5; cx.notify(); })));
 
         let tile = |id: &'static str, title: String, sub: String, art: Div, page: u8, cx: &mut Context<Self>| {
             div().id(id).w(sp(248.)).h(sp(248.)).p_4().flex().flex_col().gap_2().rounded_lg().border_1().border_color(rgb(LINE)).bg(rgb(PANEL)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))

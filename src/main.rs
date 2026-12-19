@@ -3,6 +3,7 @@
 mod anim;
 mod devdb;
 mod sysmon;
+mod report;
 mod generic;
 mod audio;
 mod editor;
@@ -208,6 +209,9 @@ struct Studio {
     others: Vec<generic::GDev>,          // Tastaturen/Maeuse ohne Lichtsteuerung
     gsel: usize,                         // gewaehltes Geraet davon (Seite 4)
     gscan: Option<generic::GScan>,       // Einscan-Assistent laeuft
+    rep_text: String,                    // Seite 5 „Gerät melden“: fertiger Bericht
+    rep_busy: bool,
+    rep_shared: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     gpoll: Option<keys::Poller>,         // Live-Tasten fuer das Modell (nur solange sichtbar)
     gdown: std::collections::HashSet<String>,
     gmouse: [bool; 5],
@@ -291,7 +295,7 @@ struct Studio {
 
 impl Studio {
     fn new(cx: &mut Context<Self>) -> Self {
-        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, dbg: Default::default(), cands: vec![], others: vec![], gsel: 0, gscan: None, gpoll: None, gdown: Default::default(), gmouse: [false; 5], gmodels: generic::load_models(), gswap: false, layout: layout::build(Proto::Sino),
+        let mut s = Studio { focus: cx.focus_handle(), kb: None, mouse: None, g15: None, dbg: Default::default(), cands: vec![], others: vec![], gsel: 0, gscan: None, rep_text: String::new(), rep_busy: false, rep_shared: Default::default(), gpoll: None, gdown: Default::default(), gmouse: [false; 5], gmodels: generic::load_models(), gswap: false, layout: layout::build(Proto::Sino),
             proto: Proto::Sino, map: HashMap::new(), colors: vec![[0; 3]; NLED], mcolors: [[0; 3]; 2], cur: [255, 0, 0], bkeys: [None, None], bsel: None, just_bound: false, bright: 100, rainbow: None,
             menu: false, modal: false, sel: None, slot: 0, test: false, auto: None, mods: Modifiers::default(), status: String::new(), locks: (false, false), toast: None, toast_src: String::new(),
             upd: updater::shared(), upd_seen: updater::State::Idle,
@@ -322,6 +326,8 @@ impl Studio {
         if std::env::args().any(|a| a == "page1") { s.page = 1; }
         if std::env::args().any(|a| a == "page2") { s.page = 2; }
         if std::env::args().any(|a| a == "page3") { s.page = 3; }
+        if std::env::args().any(|a| a == "page5") { s.page = 5; }
+        if std::env::args().any(|a| a == "repgo") { s.report_start(); }
         if std::env::args().any(|a| a == "g15") && s.g15.is_none() { s.g15 = Some(g15::G15::demo()); } // Debug: G15-Ansicht ohne Geraet (sendet nichts)
         if std::env::args().any(|a| a == "sect6") { s.open_sect(6); } // Debug-Tab direkt oeffnen
         if std::env::args().any(|a| a == "dbgrun") { s.dbg_run(); }
@@ -507,6 +513,7 @@ impl Studio {
         if let Some(g) = self.g15.as_mut() { dirty |= g.poll(); if g.dead { self.g15 = None; self.dlog(debug::Cat::Geraet, "Verbindung getrennt: G15"); } }
         dirty |= self.dbg_tick();
         dirty |= self.gen_tick();
+        dirty |= self.report_tick();
         for e in input::drain() {
             self.bright = if e == input::UP { (self.bright + 10).min(100) } else { self.bright.saturating_sub(10).max(10) }; // per Taste nie ganz aus
             self.status = format!("Helligkeit {} %", self.bright);
@@ -871,6 +878,8 @@ impl Studio {
             }
         }
         list.child(div().h(sp(1.)).my_1().bg(rgb(LINE)))
+            .child(div().id("report").px_3().py_2().rounded_md().text_size(sp(13.)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2))).child("Gerät melden …")
+                .on_click(cx.listener(|t, _, _, cx| { t.page = 5; t.menu = false; cx.notify(); })))
             .child(div().id("recheck").px_3().py_2().rounded_md().text_size(sp(13.)).cursor_pointer().hover(|s| s.bg(rgb(PANEL2)))
                 .child(format!("Nach Updates suchen (v{})", updater::VERSION))
                 .on_click(cx.listener(|t, _, _, cx| { t.menu = false; t.status = "Suche nach Updates …".into(); updater::start(&t.upd); cx.notify(); })))
@@ -1124,6 +1133,7 @@ impl Render for Studio {
                 (2, _, true) => self.device_page(cx, true),
                 (3, _, _) if self.g15.is_some() => self.device_page(cx, false),
                 (4, _, _) if self.gsel < self.others.len() => self.device_page(cx, false),
+                (5, _, _) => self.report_page(cx),
                 _ => self.home(cx),
             })
             .when_some(self.toast.as_ref().map(|t| t.0.clone()), |d, msg| d.child(div().absolute().bottom(sp(18.)).left_0().right_0().flex().justify_center()

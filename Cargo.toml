@@ -1,6 +1,6 @@
 [package]
 name = "rgb-studio"
-version = "0.3.15"
+version = "0.3.25"
 edition = "2021"
 
 [dependencies]

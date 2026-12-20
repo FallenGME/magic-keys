@@ -4,8 +4,8 @@ use super::*;
 use crate::anim::Layer;
 
 #[derive(Clone, Debug)]
-pub struct Eff { pub kind: &'static str, pub speed: i32, pub dir: i32, pub intensity: i32 }
-impl Default for Eff { fn default() -> Self { Eff { kind: "static", speed: 8, dir: 0, intensity: 100 } } }
+pub struct Eff { pub kind: &'static str, pub speed: i32, pub dir: i32, pub intensity: i32, pub live: bool }
+impl Default for Eff { fn default() -> Self { Eff { kind: "static", speed: 8, dir: 0, intensity: 100, live: false } } }
 
 const KINDS: [(&str, &str); 7] = [("static", "Static"), ("breathing", "Breathing"), ("rainbow", "Rainbow"), ("wave", "Wave"), ("cycle", "Color Cycle"), ("reactive", "Reactive"), ("custom", "Eigene Animation")];
 const DIRS: [&str; 8] = ["→", "↘", "↓", "↙", "←", "↖", "↑", "↗"];
@@ -76,7 +76,7 @@ impl Studio {
         if e.has("color") {
             p = p.child(div().flex().items_center().gap_2().child(div().w(sp(90.)).text_size(sp(12.)).text_color(rgb(MUTED)).child("Farbe"))
                 .child(div().id("ecol").size(sp(30.)).rounded_md().bg(fill(self.cur)).border_1().border_color(rgb(LINE)).cursor_pointer()
-                    .on_click(cx.listener(|t, _, _, cx| { t.cmodal = true; t.hsv = pickers::rgb_to_hsv(t.cur); cx.notify(); })))
+                    .on_click(cx.listener(|t, _, _, cx| { t.cmodal = true; t.eff.live = true; t.hsv = pickers::rgb_to_hsv(t.cur); cx.notify(); })))
                 .child(self.btn("eapply", "Farbe neu anwenden", false).on_click(cx.listener(|t, _, _, cx| { t.eff_apply(); cx.notify(); })))
                 .child(div().text_size(sp(11.)).text_color(rgb(MUTED)).child("(Farbwähler öffnen durch Klick auf das Farbfeld)")));
         }

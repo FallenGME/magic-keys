@@ -24,6 +24,8 @@ Alternativ geht auch die portable `rgb-studio.exe`.
   (eigene speichern, umbenennen, löschen, Lua-Code öffnen) und der **Editor** zum Bauen ohne Code. Formen aus Chroma-Effekten
   werden auf kleinere Tastaturen übertragen. Das Audio-Meter zeigt den echten Pegel dessen, was Windows gerade abspielt
   (WASAPI-Loopback, startet nur, wenn eine Animation es nutzt; kein Mikrofon, nichts wird gespeichert).
+- **Tastaturfarbe** (Geräteeinstellungen): Ansicht Weiß, Schwarz oder automatisch nach Modell. Gehäuse, Kappen und Wannen sind getrennte Ebenen; das RGB-Licht liegt als eigene, zugeschnittene Ebene in den Zwischenräumen, die Beschriftung leuchtet in der LED-Farbe.
+- **Geräusche** (Tab bei Tastaturen): leiser Klick bei jedem Tastendruck. „Nicht im Stream übertragen“ (standardmäßig an) spielt die Klicks über ein eigenes Ausgabegerät statt über das Standardgerät. Windows kann eine App nicht selbst aus der Discord-Aufnahme ausnehmen; getrennt ist nur ein anderes Ausgabegerät zuverlässig. Ohne gewähltes zweites Gerät warnt die App.
 - **LED-Positionen prüfen**: Slot testen und Tasten zuweisen, oder **Auto-Scan** (die leuchtende Taste drücken).
   Die Zuordnung wird in `map_<gerät>.json` neben der Exe gespeichert.
 - **Debug** (pro Gerät): Geräteübersicht (VID/PID, Hersteller, USB-Version, HID-Schnittstellen), Firmware soweit das Gerät

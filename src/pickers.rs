@@ -84,7 +84,7 @@ impl Studio {
         let panel = div().p_5().rounded_xl().bg(rgb(PANEL)).border_1().border_color(rgb(LINE)).flex().flex_col().gap_3().occlude()
             .child(div().flex().justify_between().items_center()
                 .child(div().text_size(sp(19.)).font_weight(FontWeight::BOLD).child("Farbwähler"))
-                .child(self.btn("pcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.acol = false; t.fid = None; cx.notify(); }))))
+                .child(self.btn("pcl", "✕", false).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.acol = false; t.eff.live = false; t.fid = None; cx.notify(); }))))
             .child(bar).child(grid)
             .child(div().flex().items_center().gap_3()
                 .child(div().size(sp(40.)).rounded_md().bg(fill(self.cur)).border_1().border_color(rgb(LINE)))
@@ -92,7 +92,7 @@ impl Studio {
                 .child(self.field(cx, "hex", &format!("#{}", pickers::hex_str(self.cur)), "#RRGGBB", 110.))
                 .child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child(format!("R {}  G {}  B {}", self.cur[0], self.cur[1], self.cur[2])))
                 .child(div().flex_1())
-                .child(self.btn("pok", "Fertig", true).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.acol = false; t.fid = None; cx.notify(); }))));
+                .child(self.btn("pok", "Fertig", true).on_click(cx.listener(|t, _, _, cx| { t.cmodal = false; t.acol = false; t.eff.live = false; t.fid = None; cx.notify(); }))));
         div().absolute().size_full().bg(rgba(0x000000b8)).flex().items_center().justify_center().occlude().child(panel)
     }
 }

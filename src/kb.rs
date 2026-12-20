@@ -455,13 +455,14 @@ fn hidpp_packets(h: &Hidpp, prev: Option<&[Rgb]>, colors: &[Rgb]) -> Vec<(u8, Ve
 }
 
 /// false = Verbindung weg. Fehler einzelner Pakete (z. B. Tastatur schlaeft) erzwingen beim naechsten Frame ein volles Neusenden.
-fn hidpp_frame(dev: &HidDevice, h: &Hidpp, prev: &mut Option<Vec<Rgb>>, colors: &[Rgb]) -> bool {
+/// Rueckgabe: Err = Verbindung weg; Ok(true) = Frame angekommen; Ok(false) = Geraet war beschaeftigt, Frame muss nochmal gesendet werden.
+fn hidpp_frame(dev: &HidDevice, h: &Hidpp, prev: &mut Option<Vec<Rgb>>, colors: &[Rgb]) -> Result<bool, ()> {
     let mut ok = true;
     for (func, args) in hidpp_packets(h, prev.as_deref(), colors) {
-        match hpp(dev, h.idx, h.perkey, func, &args, 200) { Ok(_) => {} Err(IO_ERR) => return false, Err(_) => ok = false }
+        match hpp(dev, h.idx, h.perkey, func, &args, 200) { Ok(_) => {} Err(IO_ERR) => return Err(()), Err(_) => ok = false }
     }
     *prev = ok.then(|| colors.to_vec());
-    true
+    Ok(ok)
 }
 
 fn send(dev: &HidDevice, dev2: Option<&HidDevice>, proto: Proto, geo: (u8, u8, u8), colors: &[Rgb]) -> bool {
@@ -504,9 +505,11 @@ impl Kb {
                     let (colors, gen) = { let g = frame.lock().unwrap(); (g.colors.clone(), g.gen) };
                     let keepalive = !matches!(proto, Proto::Razer | Proto::Logitech | Proto::LogiTkl) && last.elapsed() > Duration::from_millis(500);
                     if gen != sent || keepalive {
-                        let ok = match &hidpp { Some(h) => hidpp_frame(&dev, h, &mut prev, &colors), None => send(&dev, dev2.as_ref(), proto, geo, &colors) };
-                        if !ok { dead.store(true, Relaxed); return; }
-                        sent = gen;
+                        // Some(true) = angekommen, Some(false) = Geraet beschaeftigt (gleicher Frame wird im naechsten Durchlauf erneut gesendet,
+                        // sonst bliebe die Tastatur auf dem alten Frame stehen), None = Verbindung weg
+                        let res = match &hidpp { Some(h) => hidpp_frame(&dev, h, &mut prev, &colors).ok(), None => send(&dev, dev2.as_ref(), proto, geo, &colors).then_some(true) };
+                        let Some(delivered) = res else { dead.store(true, Relaxed); return; };
+                        if delivered { sent = gen; }
                         last = std::time::Instant::now();
                     }
                 }

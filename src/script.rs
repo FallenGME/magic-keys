@@ -271,6 +271,23 @@ mod tests {
         (l.keys.iter().filter(|k| !k.label.is_empty()).map(|k| (k.id.to_string(), k.x + k.w / 2.0, k.y + k.h / 2.0)).collect(), (l.w, l.h))
     }
 
+    /// Farbwechsel ueber einen Effekt: schon der erste Frame (on_start + on_tick(0)) muss die NEUE Farbe zeigen,
+    /// nicht den alten Grundzustand (sonst springt die Tastatur kurz auf die vorige Farbe zurueck).
+    #[test]
+    fn erster_frame_zeigt_neue_farbe_nicht_alte() {
+        let mut l = crate::anim::Layer::new("static");
+        l.cols = vec![[0, 0, 255, 100]];
+        let p = std::env::temp_dir().join("rgbstudio_erstframe.lua");
+        std::fs::write(&p, crate::anim::generate(&[l])).unwrap();
+        let (ks, size) = layout_keys(crate::kb::Proto::Sino);
+        let base: HashMap<String, Rgb> = ks.iter().map(|k| (k.0.clone(), [255, 0, 0])).collect(); // alte Farbe: Rot
+        let s = Script::load(&p, &ks, size, base).unwrap();
+        s.call("on_start", ()).unwrap();
+        s.call("on_tick", 0.0f64).unwrap();
+        let f = s.io.borrow();
+        assert!(ks.iter().all(|k| f.frame.get(&k.0).is_some_and(|c| c[2] > 200 && c[0] < 40)), "erster Frame muss Blau sein, nicht das alte Rot");
+    }
+
     #[test]
     fn chroma_effekte_auf_razer_und_isy() {
         for proto in [crate::kb::Proto::Razer, crate::kb::Proto::Sino] {

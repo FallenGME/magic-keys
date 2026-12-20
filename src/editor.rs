@@ -59,7 +59,7 @@ impl Studio {
 
     /// Farbwaehler hat eine neue Farbe: in die gewaehlte Farbe der Ebene uebernehmen, wenn er vom Editor geoeffnet wurde.
     pub fn pick_changed(&mut self) {
-        if !self.acol { return; }
+        if !self.acol { if self.eff.live { self.eff_apply(); } return; } // Effekt-Farbe: sofort uebernehmen, ohne extra Klick
         let c = self.cur;
         self.edit(|l| { let i = l.ci.min(l.cols.len() - 1); l.cols[i][..3].copy_from_slice(&c); if l.cols[i][3] == 0 { l.cols[i][3] = 100; } });
     }

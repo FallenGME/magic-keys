@@ -101,10 +101,15 @@ pub struct Settings {
     pub layout: String,   // "iso-de" | "iso-uk" | "ansi-us"
     pub lock_caps: bool,  // Feststelltaste leuchtet in fester Farbe, solange sie aktiv ist
     pub lock_num: bool,   // dasselbe fuer Num
+    pub kb_look: String,  // Tastaturfarbe in der Ansicht: "auto" (nach Modell) | "white" | "black"
+    pub sound_on: bool,   // Tastaturgeraeusche abspielen
+    pub sound_hide: bool, // Geraeusche ueber ein eigenes Ausgabegeraet statt ueber das Standardgeraet (Stream-Aufnahme) spielen
+    pub sound_dev: String, // gewaehltes Ausgabegeraet ("" = keines gewaehlt)
+    pub sound_vol: u32,   // Lautstaerke 10..100 %
 }
 
 impl Default for Settings {
-    fn default() -> Self { Settings { active: "Standard".into(), default: "Standard".into(), auto_switch: false, rules: vec![], layout: "iso-de".into(), lock_caps: false, lock_num: false } }
+    fn default() -> Self { Settings { active: "Standard".into(), default: "Standard".into(), auto_switch: false, rules: vec![], layout: "iso-de".into(), lock_caps: false, lock_num: false, kb_look: "auto".into(), sound_on: false, sound_hide: true, sound_dev: String::new(), sound_vol: 60 } }
 }
 
 impl Settings {
@@ -117,13 +122,18 @@ impl Settings {
         if let Some(x) = v.get("layout").and_then(|x| x.as_str()) { s.layout = x.into(); }
         if let Some(x) = v.get("lock_caps").and_then(|x| x.as_bool()) { s.lock_caps = x; }
         if let Some(x) = v.get("lock_num").and_then(|x| x.as_bool()) { s.lock_num = x; }
+        if let Some(x) = v.get("kb_look").and_then(|x| x.as_str()) { if matches!(x, "auto" | "white" | "black") { s.kb_look = x.into(); } }
+        if let Some(x) = v.get("sound_on").and_then(|x| x.as_bool()) { s.sound_on = x; }
+        if let Some(x) = v.get("sound_hide").and_then(|x| x.as_bool()) { s.sound_hide = x; }
+        if let Some(x) = v.get("sound_dev").and_then(|x| x.as_str()) { s.sound_dev = x.into(); }
+        if let Some(x) = v.get("sound_vol").and_then(|x| x.as_u64()) { s.sound_vol = (x as u32).clamp(10, 100); }
         if let Some(r) = v.get("rules").and_then(|r| r.as_array()) {
             s.rules = r.iter().filter_map(|r| Some(Rule { exe: r.get("exe")?.as_str()?.to_lowercase(), profile: r.get("profile")?.as_str()?.into() })).collect();
         }
         s
     }
     pub fn save(&self, file: &str) {
-        let v = json!({ "active": self.active, "default": self.default, "auto_switch": self.auto_switch, "layout": self.layout, "lock_caps": self.lock_caps, "lock_num": self.lock_num,
+        let v = json!({ "active": self.active, "default": self.default, "auto_switch": self.auto_switch, "layout": self.layout, "lock_caps": self.lock_caps, "lock_num": self.lock_num, "kb_look": self.kb_look, "sound_on": self.sound_on, "sound_hide": self.sound_hide, "sound_dev": self.sound_dev, "sound_vol": self.sound_vol,
             "rules": self.rules.iter().map(|r| json!({ "exe": r.exe, "profile": r.profile })).collect::<Vec<_>>() });
         let _ = std::fs::write(file, serde_json::to_string_pretty(&v).unwrap());
     }
@@ -132,6 +142,19 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn geraeusch_und_farbeinstellungen_rundreise() {
+        let d = Settings::default();
+        assert!(d.sound_hide && !d.sound_on && d.kb_look == "auto", "Stream-Ausschluss standardmaessig an");
+        let f = std::env::temp_dir().join("rgbstudio_set_test.json");
+        let f = f.to_string_lossy().to_string();
+        let mut s = Settings::default();
+        s.sound_hide = false; s.sound_on = true; s.sound_dev = "Kopfhörer".into(); s.sound_vol = 80; s.kb_look = "black".into();
+        s.save(&f);
+        let l = Settings::load(&f);
+        assert!(!l.sound_hide && l.sound_on && l.sound_dev == "Kopfhörer" && l.sound_vol == 80 && l.kb_look == "black");
+        let _ = std::fs::remove_file(&f);
+    }
     #[test]
     fn profil_rundreise() {
         let p = Profile { name: "Test".into(), fav: true, proto: "razer".into(), colors: vec!["#ff0000".into()], bright: 40, effect: Some("x".into()),

@@ -23,6 +23,8 @@ mod keys;
 mod layout;
 mod script;
 mod updater;
+mod sound;
+mod soundpage;
 
 use gpui::prelude::*;
 use gpui::*;
@@ -291,6 +293,13 @@ struct Studio {
     // Seiten: 0 = Home, 1 = Tastatur, 2 = Maus; sect: 0 = Beleuchtung, 1 = Geraeteeinstellungen
     page: u8,
     sect: u8,
+    // Tastaturgeraeusche
+    snd: Option<sound::Player>,
+    snd_poll: Option<keys::Poller>,
+    snd_key: Option<Option<String>>, // Ausgabegeraet, mit dem der Player gestartet wurde
+    snd_devs: Vec<String>,
+    snd_def: String,
+    snd_err: String,
 }
 
 impl Studio {
@@ -303,8 +312,9 @@ impl Studio {
             set: store::Settings::load(&data_path("einstellungen.json")), profs: vec![], remaps: vec![], only_free: true, last_key: (String::new(), true), macros: vec![], fid: None, ftext: String::new(),
             cmodal: false, hsv: (0., 1., 1.), pmodal: false, pname: String::new(), aexe: String::new(), apps: vec![], fg_exe: String::new(),
             kmodal: false, ksel: None, kmode: keyedit::KMode::None, kpend: vec![], msel: None, mdelay: 100, paused: false,
-            emodal: false, eff: fxpanel::Eff::default(), fp_seen: 0, page: 0, sect: 0 };
+            emodal: false, eff: fxpanel::Eff::default(), fp_seen: 0, page: 0, sect: 0, snd: None, snd_poll: None, snd_key: None, snd_devs: vec![], snd_def: String::new(), snd_err: String::new() };
         s.load_bkeys();
+        s.sound_sync(); // gespeicherte Geraeusch-Einstellung wiederherstellen
         input::start();
         std::thread::spawn(|| loop { // Ein-/Ausstecken erkennen: alle paar Sekunden nur die Geraeteliste vergleichen, nichts senden
             FINGERPRINT.store(kb::fingerprint(), std::sync::atomic::Ordering::Relaxed);
@@ -333,12 +343,20 @@ impl Studio {
         if std::env::args().any(|a| a == "dbgrun") { s.dbg_run(); }
         if std::env::args().any(|a| a == "dbgkeys") { s.dbg_start_keys(false); }
         if std::env::args().any(|a| a == "sect1") { s.sect = 1; }
+        if std::env::args().any(|a| a == "sect7") { s.open_sect(7); }
         if std::env::args().any(|a| a == "isy") { // Debug: ISY-Ansicht ohne angeschlossene ISY (sendet nichts), mit Regenbogen links
             s.kb = None; s.set_proto(Proto::Sino); s.page = 1; DEBUG_ISY.store(true, std::sync::atomic::Ordering::Relaxed);
             let ks: Vec<_> = s.layout.keys.iter().filter_map(|k| s.map.get(k.id).map(|&sl| (sl, k.x))).collect();
             for (sl, x) in ks { if x < 9. { s.colors[sl] = hsv(x / 9.); } }
             if std::env::args().any(|a| a == "led") { s.modal = true; s.sel = Some("<"); s.slot = s.free_slot(0, 0); }
         }
+        if std::env::args().any(|a| a == "orn") { // Debug: Ornata-Ansicht ohne Geraet (sendet nichts), ganze Tastatur im Regenbogen
+            s.kb = None; s.set_proto(Proto::Razer); s.page = 1; DEBUG_ORN.store(true, std::sync::atomic::Ordering::Relaxed);
+            let ks: Vec<_> = s.layout.keys.iter().filter_map(|k| s.map.get(k.id).map(|&sl| (sl, k.x))).collect();
+            for (sl, x) in ks { s.colors[sl] = hsv((x / 23.).fract()); }
+        }
+        if std::env::args().any(|a| a == "all") { let ks: Vec<_> = s.layout.keys.iter().filter_map(|k| s.map.get(k.id).map(|&sl| (sl, k.x))).collect(); for (sl, x) in ks { s.colors[sl] = hsv((x / 23.).fract()); } }
+        if let Some(l) = std::env::args().find_map(|a| a.strip_prefix("look=").map(String::from)) { s.set.kb_look = l; } // Debug: weiss/schwarz erzwingen (nicht gespeichert)
         if let Some(n) = std::env::args().find_map(|a| a.strip_prefix("run=").map(String::from)) { // Debug/Autostart: run=<Skriptname>
             if let Some(p) = s.scripts.iter().find(|p| p.file_stem().is_some_and(|f| f.to_string_lossy() == n)).cloned() { s.start_script(&p); }
         }
@@ -493,6 +511,7 @@ impl Studio {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let mut dirty = self.script_tick();
+        self.sound_tick();
         if self.set.lock_caps || self.set.lock_num { // nur dann lesen (billig: zwei Abfragen pro Takt)
             let l = keys::locks();
             if l != self.locks { self.locks = l; self.push(); dirty = true; }
@@ -563,6 +582,9 @@ impl Studio {
                         self.rainbow = None;
                         self.last_tick = Instant::now();
                         self.poller = Some(keys::Poller::start_with_mouse());
+                        // Ersten Frame der Animation sofort berechnen: sonst wuerde zuerst der alte Grundzustand (die vorher gemalten
+                        // Farben) an die Tastatur gehen und die neue Farbe spraenge kurz auf die vorige zurueck.
+                        let _ = sc.call("on_tick", 0.0f64);
                         self.script = Some(sc);
                     }
                     Err(e) => self.smsg = (e, true),
@@ -1129,7 +1151,7 @@ impl Render for Studio {
             .child(self.header(cx))
             .child(self.update_banner(cx))
             .child(match (self.page, self.kb.is_some(), self.mouse.is_some()) {
-                (1, k, _) if k || DEBUG_ISY.load(std::sync::atomic::Ordering::Relaxed) => self.device_page(cx, false),
+                (1, k, _) if k || DEBUG_ISY.load(std::sync::atomic::Ordering::Relaxed) || DEBUG_ORN.load(std::sync::atomic::Ordering::Relaxed) => self.device_page(cx, false),
                 (2, _, true) => self.device_page(cx, true),
                 (3, _, _) if self.g15.is_some() => self.device_page(cx, false),
                 (4, _, _) if self.gsel < self.others.len() => self.device_page(cx, false),
@@ -1167,6 +1189,7 @@ impl AssetSource for Assets {
 }
 
 pub(crate) static DEBUG_ISY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static DEBUG_ORN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// Symbol fuer Tasten, deren Zeichen ein Emoji waere (Medien/Lautstaerke).
 pub(crate) fn key_icon(id: &str) -> Option<&'static str> {
     match id { "mprev" => Some("icons/media-prev.svg"), "mplay" => Some("icons/media-play.svg"), "mnext" => Some("icons/media-next.svg"), "mmute" => Some("icons/media-mute.svg"), _ => None }

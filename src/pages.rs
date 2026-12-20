@@ -67,6 +67,7 @@ impl Studio {
             4 => self.kmodal = true,
             5 => self.set_anim_sub(1),
             6 => { self.sect = 6; self.dbg_open(); }
+            7 => { self.sect = 7; self.refresh_sound_devices(); self.sound_sync(); }
             _ => self.sect = n,
         }
     }
@@ -234,11 +235,13 @@ impl Studio {
                 .child(self.sect_item("s_anim", if self.script.is_some() { "● Animation" } else { "Animation" }, cur == 3).on_click(cx.listener(|t, _, _, cx| { t.open_sect(3); cx.notify(); })))
                 .child(self.sect_item("s_keys", "Tasten & Makros", cur == 4).on_click(cx.listener(|t, _, _, cx| { t.open_sect(4); cx.notify(); })));
         }
+        if !mouse { menu = menu.child(self.sect_item("s_snd", "Geräusche", cur == 7).on_click(cx.listener(|t, _, _, cx| { t.open_sect(7); cx.notify(); }))); }
         menu = menu.child(self.sect_item("s_set", "Geräteeinstellungen", cur == 1).on_click(cx.listener(|t, _, _, cx| { t.open_sect(1); cx.notify(); })))
             .child(dbg_item);
 
         let content = if !mouse && cur == 3 { self.anim_page(cx) }
             else if !mouse && cur == 4 { self.keys_panel(cx) }
+            else if !mouse && cur == 7 { self.sound_page(cx) }
             else if cur == 1 { self.device_settings(cx, mouse) } else if cur == 6 { self.debug_page(cx) } else if mouse {
             div().flex().flex_col().gap_4().child(div().flex().child(self.mouse_card(cx))).child(self.controls(cx, true))
         } else {
@@ -320,6 +323,11 @@ impl Studio {
                     t.locks = keys::locks(); t.save_settings(); t.push(); cx.notify();
                 }))
             };
+            let mut looks = div().flex().gap_2();
+            for (i, (k, name)) in [("auto", "Automatisch (nach Modell)"), ("white", "Weiß"), ("black", "Schwarz")].into_iter().enumerate() {
+                looks = looks.child(self.btn(("klook", i), name, self.set.kb_look == k).on_click(cx.listener(move |t, _, _, cx| { t.set.kb_look = k.into(); t.save_settings(); cx.notify(); })));
+            }
+            out = out.child(card("Tastaturfarbe in der Ansicht").child(div().text_size(sp(12.)).text_color(rgb(MUTED)).child("Farbe von Gehäuse und Tastenkappen in der Vorschau. Die Beleuchtung bleibt davon unberührt.")).child(looks));
             out = out.child(card("Lock-Anzeige").child(div().text_size(sp(12.)).text_color(rgb(MUTED))
                     .child("Die Taste leuchtet in fester Farbe, solange sie eingerastet ist – auch über Farben und Animationen. Caps orange, Num blau."))
                 .child(div().flex().gap_2()
